@@ -235,6 +235,21 @@ def run(cmd, timeout=10):
     except Exception as e:
         return 1, "", str(e)
 
+import time
+_CF = "/tmp/ks-nas-probe-%d.json" % os.getuid()
+try:
+    _CACHE = json.load(open(_CF))
+except Exception:
+    _CACHE = {}
+def cached(key, ttl, fn):
+    """Trege ting (apt, SMART) huskes noen minutter, så statusen kommer raskt."""
+    c = _CACHE.get(key)
+    if c and time.time() - c[0] < ttl:
+        return c[1]
+    v = fn()
+    _CACHE[key] = [time.time(), v]
+    return v
+
 out = {"os": "", "kernel": "", "hostname": "", "uptime": "", "load": [], "mem": {},
        "cpu_temp": None, "ips": [], "macs": [], "sudo_nopass": False, "tailscale": {},
        "mounts": [], "disks": [], "raid": "", "services": [], "shares": [],
@@ -345,7 +360,8 @@ if rc == 0 and lsj:
                 "smart": None, "temp": None, "hours": None,
             }
             if out["sudo_nopass"] and shutil.which("smartctl"):
-                sc, sj, _ = run(["sudo", "-n", "smartctl", "-H", "-A", "-j", item["dev"]], 12)
+                sc, sj, _ = cached("smart" + item["dev"], 900,
+                                   lambda d=item["dev"]: run(["sudo", "-n", "smartctl", "-H", "-A", "-j", d], 12))
                 if sj:
                     try:
                         sd = json.loads(sj)
@@ -377,24 +393,32 @@ out["raid"] = "\n".join(raid_parts)
 # Services
 SVCS = ["smbd", "nmbd", "winbind", "nfs-server", "tailscaled", "docker", "webmin",
         "cockpit.socket", "ssh", "unattended-upgrades"]
-for s in SVCS:
-    rc_load, st_load, _ = run(["systemctl", "show", "-p", "LoadState", "--value", s], 5)
-    if rc_load == 0 and st_load == "loaded":
-        _rc, act, _ = run(["systemctl", "is-active", s], 5)
-        _rc2, ena, _ = run(["systemctl", "is-enabled", s], 5)
-        out["services"].append({"name": s, "active": act == "active", "state": act or "unknown", "enabled": ena == "enabled"})
+_rc, shown, _ = run(["systemctl", "show", "-p", "Id,LoadState,ActiveState,UnitFileState"]
+                   + [s if "." in s else s + ".service" for s in SVCS], 15)
+for s, block in zip(SVCS, (shown + "\n").split("\n\n")):
+    kv = dict(ln.split("=", 1) for ln in block.strip().splitlines() if "=" in ln)
+    if kv.get("LoadState") == "loaded":
+        act = kv.get("ActiveState") or "unknown"
+        out["services"].append({"name": s, "active": act == "active", "state": act,
+                                "enabled": kv.get("UnitFileState") == "enabled"})
 
 # Samba shares via testparm
 if shutil.which("testparm"):
-    for key, dest in (("server min protocol", "min"), ("server max protocol", "max")):
-        prc, value, _ = run(["testparm", "-s", "--parameter-name", key], 8)
-        if prc == 0 and value:
-            out["smb_protocol"][dest] = value.splitlines()[-1].strip().upper()
     rc, tp, _ = run(["testparm", "-s"], 8)
+    out["smb_protocol"]["min"], out["smb_protocol"]["max"] = "SMB2_02", "SMB3_11"     # Samba 4.17-standard
     if rc == 0 and tp:
         cur = None
+        in_global = False
         for ln in tp.splitlines():
             s = ln.strip()
+            if s.startswith("["):
+                in_global = s.lower() == "[global]"
+            elif in_global and "=" in s:
+                k, v = [x.strip() for x in s.split("=", 1)]
+                if k.lower() in ("server min protocol", "min protocol"):
+                    out["smb_protocol"]["min"] = v.upper()
+                elif k.lower() in ("server max protocol", "max protocol"):
+                    out["smb_protocol"]["max"] = v.upper()
             if s.startswith("[") and s.endswith("]"):
                 sec = s[1:-1]
                 if sec.lower() not in ("global", "printers", "print$"):
@@ -425,16 +449,15 @@ if out["sudo_nopass"]:
         if rc == 0:
             out["smb_users"] = [ln.split(":", 1)[0] for ln in pu.splitlines() if ":" in ln]
     if shutil.which("smbstatus"):
-        rc, sb, _ = run(["sudo", "-n", "smbstatus", "-b", "-n"], 8)
-        if rc == 0:
-            for ln in sb.splitlines():
-                if re.match(r"^\d+\s+", ln.strip()):
-                    out["smb_sessions"].append(ln.strip())
         rc, sj, _ = run(["sudo", "-n", "smbstatus", "-j"], 8)
         if rc == 0:
             try:
                 data = json.loads(sj)
                 sessions = data.get("sessions") or {}
+                for s in sessions.values():
+                    out["smb_sessions"].append("%s  %s  %s  %s" % (
+                        s.get("server_id", {}).get("pid", ""), s.get("username", ""), s.get("groupname", ""),
+                        s.get("remote_machine", "") or s.get("hostname", "")))
                 out["smb_protocol"]["active"] = sorted({
                     str(s.get("session_dialect")) for s in sessions.values() if s.get("session_dialect")
                 })
@@ -443,7 +466,7 @@ if out["sudo_nopass"]:
                 pass
 
 # Debian apt updates
-rc, upg, _ = run(["apt", "list", "--upgradable"], 15)
+rc, upg, _ = cached("apt", 1800, lambda: run(["apt", "list", "--upgradable"], 15))
 if rc == 0:
     pkgs = [ln.split("/", 1)[0] for ln in upg.splitlines() if "/" in ln and not ln.startswith("Listing")]
     out["updates"]["packages"] = pkgs[:80]
@@ -461,8 +484,27 @@ elif shutil.which("nft") and out["sudo_nopass"]:
     if rc == 0:
         out["firewall"] = {"kind": "nftables", "active": bool(nf.strip()), "text": nf}
 
+try:
+    with open(_CF + ".tmp", "w") as f:
+        json.dump(_CACHE, f)
+    os.replace(_CF + ".tmp", _CF)
+except Exception:
+    pass
 print(json.dumps(out))
 '''
+
+
+_LAST = {"t": 0, "v": None}
+
+
+def status_cached(max_age=60):
+    """Siste status hvis den er nyere enn max_age sekunder, ellers hentes ny (mobilappen bruker denne)."""
+    import time
+    if _LAST["v"] is not None and time.time() - _LAST["t"] < max_age:
+        return _LAST["v"]
+    v = status()
+    _LAST.update(t=time.time(), v=v)
+    return v
 
 
 def status():
@@ -519,14 +561,14 @@ def service_action(name, action, password=None):
 
 
 def apt_check(password=None):
-    r = _run_root("apt-get update", password=password, timeout=180)
+    r = _run_root("rm -f /tmp/ks-nas-probe-*.json; apt-get update", password=password, timeout=180)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip() or "apt-get update feilet")
     return "Pakkelisten på NAS-en er oppdatert ✓"
 
 
 def apt_upgrade(password=None):
-    r = _run_root("DEBIAN_FRONTEND=noninteractive apt-get update && "
+    r = _run_root("rm -f /tmp/ks-nas-probe-*.json; DEBIAN_FRONTEND=noninteractive apt-get update && "
                   "DEBIAN_FRONTEND=noninteractive apt-get upgrade -y", password=password, timeout=900)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or "oppdatering feilet")

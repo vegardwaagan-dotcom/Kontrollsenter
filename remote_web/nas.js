@@ -162,7 +162,7 @@
     torState.busy = true;
     if (!quiet) box.innerHTML = '<p class="dim small">Henter torrentlisten fra NAS-en …</p>';
     let data;
-    try { data = await api("/api/nas/torrents"); }
+    try { data = await api("/api/nas/torrents", undefined, 45000); }
     catch (e) {
       torState.busy = false;
       box.innerHTML = '<p class="dim small">✗ ' + esc2(e.message) + '</p><button class="soft small" id="tor-ref">Prøv igjen</button>'
@@ -316,10 +316,10 @@
     };
   }
 
-  async function loadCtl() {
+  async function loadCtl(fresh) {
     $c("#nctl-st").textContent = "Henter status fra NAS-en …";
     let d;
-    try { d = await api("/api/nas/ctl"); }
+    try { d = await api("/api/nas/ctl" + (fresh === true ? "?fresh=1" : ""), undefined, 60000); }
     catch (e) {
       $c("#nctl-st").textContent = "✗ " + e.message;
       $c("#nctl-body").innerHTML = '<div class="row wrap"><button class="soft small" id="nctl-wol">⏻ Vekk NAS (WoL)</button></div>';
@@ -363,13 +363,13 @@
     $c("#nctl-body").querySelectorAll("[data-svc]").forEach((b) => {
       b.onclick = async () => {
         const r = await act({ a: "nas", do: "ctl_service", name: b.dataset.svc, action: b.dataset.act });
-        if (r && r.msg) toast(r.msg); loadCtl();
+        if (r && r.msg) toast(r.msg); loadCtl(true);
       };
     });
-    $c("#nctl-chk").onclick = async () => { const r = await act({ a: "nas", do: "ctl_apt_check" }); if (r && r.msg) toast(r.msg); loadCtl(); };
+    $c("#nctl-chk").onclick = async () => { const r = await act({ a: "nas", do: "ctl_apt_check" }); if (r && r.msg) toast(r.msg); loadCtl(true); };
     $c("#nctl-upg").onclick = async () => {
       if (!(await confirmDlg("Installere Debian-oppdateringer på NAS-en?"))) return;
-      const r = await act({ a: "nas", do: "ctl_apt_upgrade" }); if (r && r.msg) toast(r.msg); loadCtl();
+      const r = await act({ a: "nas", do: "ctl_apt_upgrade" }); if (r && r.msg) toast(r.msg); loadCtl(true);
     };
     $c("#nctl-reb").onclick = async () => {
       if (!(await confirmDlg("Starte NAS-en på nytt?"))) return;
@@ -380,7 +380,7 @@
       const r = await act({ a: "nas", do: "ctl_power", what: "poweroff" }); if (r && r.msg) toast(r.msg);
     };
   }
-  $c("#nctl-ref").onclick = loadCtl;
+  $c("#nctl-ref").onclick = () => loadCtl(true);
   $c("#nctl-tab-status").onclick = () => selectCtlTab("status");
   $c("#nctl-tab-torrents").onclick = () => selectCtlTab("torrents");
   new IntersectionObserver((es) => { if (!ctlLoaded && es.some((e) => e.isIntersecting)) { ctlLoaded = true; loadCtl(); } }).observe(ctlCard);
@@ -401,7 +401,7 @@
   }
   async function loadTs() {
     let d;
-    try { d = await api("/api/nas/ts"); }
+    try { d = await api("/api/nas/ts", undefined, 45000); }
     catch (e) { $t("#nts-body").textContent = "✗ " + e.message; $t("#nts-btns").innerHTML = ""; return; }
     const b = [], L = [];
     const add = (label, fn, cls) => b.push([label, fn, cls]);

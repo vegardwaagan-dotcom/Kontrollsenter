@@ -1050,6 +1050,11 @@ WEB_TYPES = {".html": "text/html", ".htm": "text/html", ".css": "text/css", ".js
              ".apk": "application/vnd.android.package-archive"}
 
 
+def q_fresh(path):
+    """?fresh=1 i adressen: hent ny NAS-status i stedet for den som er husket."""
+    return (parse_qs(urlparse(path).query).get("fresh") or [""])[0] == "1"
+
+
 LIMITED_OK = {"game", "volume", "media", "appvolume", "open_url", "clipboard", "show", "clip", "chat", "chat2", "chatvote", "uilog",
               "goal_req", "shop_req"}   # «begrenset» tilgang
 
@@ -1487,7 +1492,7 @@ def _handler(remote):
                     if p == "/api/nas/ctl":
                         import nasctl
                         try:
-                            return self._send(200, nasctl.status())
+                            return self._send(200, nasctl.status_cached(60 if not q_fresh(self.path) else 0))
                         except Exception as e:  # noqa: BLE001
                             return self._send(502, {"error": str(e)})
                     if p == "/api/nas/ts":

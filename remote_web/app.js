@@ -49,10 +49,10 @@ function offlineBar(t) {
     document.body.append(b); }
   b.textContent = "📴 PC-en svarer ikke – viser det som var kl. " + new Date(t).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
 }
-async function api(path, body) {
+async function api(path, body, tmo) {
   const opt = { headers: { Authorization: "Bearer " + token } };
   if (body !== undefined) { opt.method = "POST"; opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
-  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 8000); opt.signal = ctl.signal;
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(new Error("PC-en svarte ikke i tide")), tmo || 8000); opt.signal = ctl.signal;
   const ck = "ks_c:" + (pcName || "") + ":" + path;
   let r;
   try {

@@ -103,6 +103,59 @@ final class Net {
         return new JSONObject(request(base + "/api/action", token(c, name), body.toString(), 4000));
     }
 
+    /** Adressen til PC-en som sist ble brukt: {name, base}. Kaster hvis ingen PC er valgt eller svarer. */
+    static JSONObject target(Context c) throws Exception {
+        JSONObject a = active(c);
+        String name = a.optString("name");
+        String base = a.optString("base");
+        JSONObject pc = findPc(c, name);
+        if (pc != null) {
+            String b = reach(pc);
+            if (b != null) base = b;
+        }
+        if (base.isEmpty()) throw new Exception("åpne appen og velg en PC først");
+        return new JSONObject().put("name", name).put("base", base);
+    }
+
+    /** Send rå data (f.eks. en .torrent-fil) med POST. */
+    static String postBytes(String url, String token, byte[] data, String type, int timeoutMs) throws Exception {
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        con.setConnectTimeout(timeoutMs);
+        con.setReadTimeout(timeoutMs * 4);
+        if (token != null && !token.isEmpty()) con.setRequestProperty("Authorization", "Bearer " + token);
+        con.setDoOutput(true);
+        con.setRequestMethod("POST");
+        con.setRequestProperty("Content-Type", type);
+        con.setFixedLengthStreamingMode(data.length);
+        try {
+            try (OutputStream o = con.getOutputStream()) {
+                o.write(data);
+            }
+            int code = con.getResponseCode();
+            InputStream in = code < 400 ? con.getInputStream() : con.getErrorStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (in != null) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0 && out.size() < 200_000) out.write(buf, 0, n);
+                in.close();
+            }
+            String txt = out.toString("UTF-8");
+            if (code >= 400) {
+                String err = "PC-en svarte " + code;
+                try {
+                    err = new JSONObject(txt).optString("error", err);
+                } catch (Exception ignored) {
+                    // ikke JSON
+                }
+                throw new Exception(err);
+            }
+            return txt;
+        } finally {
+            con.disconnect();
+        }
+    }
+
     static JSONObject status(Context c) throws Exception {
         JSONObject a = active(c);
         String name = a.optString("name");

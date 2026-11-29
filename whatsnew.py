@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.14", "Torrent fra telefonen og raskere NAS-styring", [
+            "Android-appen: last ned en torrent på telefonen og velg «Kontrollsenter – Last ned på NAS-en» under "
+            "«Fullfør handling med» – den legges rett i nedlastingene på NAS-en. Virker for .torrent-filer, "
+            "magnetlenker og torrent-lenker, også fra «Del»",
+            "Rettet: «signal is aborted without reason» i mobilappen når du åpnet NAS-styring › Oversikt",
+            "NAS-oversikten hentes mye raskere (tjenester i én omgang, oppdateringsliste og diskhelse huskes en stund)",
+        ]),
     ("1.0.13", "Tailscale på NAS-en – borte uten at noen PC står på", [
             "Nytt kort «Tailscale på NAS-en» under NAS-disken › Utenfor hjemmet (også i mobilappen): status, "
             "adressen borte, del hjemmenettet, bruk hjemmet som utgang (VPN) og automatisk oppdatering",

@@ -186,6 +186,11 @@ public class MainActivity extends Activity {
     private boolean takeShared(Intent i) {
         if (i != null && Intent.ACTION_SEND.equals(i.getAction())) {
             String t = i.getStringExtra(Intent.EXTRA_TEXT);
+            if (t != null && t.trim().startsWith("magnet:")) {          // magnetlenke: last ned på NAS-en
+                startActivity(new Intent(this, TorrentActivity.class).setAction(Intent.ACTION_SEND)
+                        .putExtra(Intent.EXTRA_TEXT, t.trim()));
+                return false;
+            }
             if (t != null && !t.isEmpty()) {
                 sharedText = t.length() > 100000 ? t.substring(0, 100000) : t;
                 return true;
