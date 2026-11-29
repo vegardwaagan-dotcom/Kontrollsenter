@@ -16,7 +16,8 @@ NEWS = [
     ("1.0.14", "Torrent fra telefonen og raskere NAS-styring", [
             "Android-appen: last ned en torrent på telefonen og velg «Kontrollsenter – Last ned på NAS-en» under "
             "«Fullfør handling med» – den legges rett i nedlastingene på NAS-en. Virker for .torrent-filer, "
-            "magnetlenker og torrent-lenker, også fra «Del»",
+            "magnetlenker og torrent-lenker, også fra «Del» – og når du trykker på fila i Samsung Mine filer eller "
+            "Google Filer",
             "Rettet: «signal is aborted without reason» i mobilappen når du åpnet NAS-styring › Oversikt",
             "NAS-oversikten hentes mye raskere (tjenester i én omgang, oppdateringsliste og diskhelse huskes en stund)",
         ]),
