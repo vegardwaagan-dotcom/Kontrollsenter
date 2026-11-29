@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.13", "Tailscale på NAS-en – borte uten at noen PC står på", [
+            "Nytt kort «Tailscale på NAS-en» under NAS-disken › Utenfor hjemmet (også i mobilappen): status, "
+            "adressen borte, del hjemmenettet, bruk hjemmet som utgang (VPN) og automatisk oppdatering",
+            "Kontrollsenter bruker NAS-ens egen Tailscale-adresse av seg selv når du er borte – NAS-disken, "
+            "oppdateringer, chat og familie virker uten at noen PC hjemme står på",
+            "Viser hva som må godkjennes i Tailscale (rute, utgang, utløpsdato for innloggingen) med knapp rett dit",
+        ]),
     ("1.0.12", "Torrent på NAS-en virker igjen – og kan mye mer", [
             "Rettet: torrentlisten ga «HTTP 401» – Kontrollsenter kobler nå til Transmission med eget passord",
             "Ny fane «Torrent» på NAS-siden: fremdrift, fart, tid igjen, delingsforhold og kilder for hver nedlasting",

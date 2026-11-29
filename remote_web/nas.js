@@ -384,4 +384,46 @@
   $c("#nctl-tab-status").onclick = () => selectCtlTab("status");
   $c("#nctl-tab-torrents").onclick = () => selectCtlTab("torrents");
   new IntersectionObserver((es) => { if (!ctlLoaded && es.some((e) => e.isIntersecting)) { ctlLoaded = true; loadCtl(); } }).observe(ctlCard);
+  // ---- Tailscale på NAS-en (utenfor hjemmet) ----
+  const tsCard = document.createElement("div");
+  tsCard.className = "card full-only"; tsCard.id = "c-nas-ts";
+  tsCard.innerHTML = '<div class="row between"><h2>Tailscale på NAS-en</h2><button class="soft small" id="nts-ref">↻</button></div>'
+    + '<p class="dim small">NAS-en er selv med i Tailscale – nå den borte uten at noen PC hjemme står på.</p>'
+    + '<div id="nts-body" class="small">Trykk ↻ for å hente status</div><div class="row wrap" id="nts-btns"></div>';
+  host.appendChild(tsCard);
+  const $t = (s) => tsCard.querySelector(s);
+  async function tsDo(op, on) {
+    $t("#nts-body").textContent = "Arbeider på NAS-en …";
+    const r = await act({ a: "nas", do: "ts", op, on }, true);
+    if (r && r.ok && /^https?:/.test(r.msg || "")) window.open(r.msg, "_blank");
+    else if (r) toast(r.ok ? r.msg : "Feil: " + (r.msg || "ukjent"));
+    setTimeout(loadTs, 1500);
+  }
+  async function loadTs() {
+    let d;
+    try { d = await api("/api/nas/ts"); }
+    catch (e) { $t("#nts-body").textContent = "✗ " + e.message; $t("#nts-btns").innerHTML = ""; return; }
+    const b = [], L = [];
+    const add = (label, fn, cls) => b.push([label, fn, cls]);
+    if (!d.installed) { L.push("Tailscale er ikke installert på NAS-en – installer det fra NAS-siden på PC-en."); }
+    else if (!d.running) { L.push("Tailscale på NAS-en er ikke logget inn."); add("Logg inn NAS-en", () => tsDo("login"), "primary"); }
+    else {
+      const ip4 = (d.ips || []).find((x) => !x.includes(":")) || "";
+      L.push("● Med i Tailscale som <b>" + esc2(d.dns || d.host) + "</b> (" + esc2(ip4) + ")");
+      L.push("✓ PC-ene finner NAS-en gjennom Tailscale når de er borte.");
+      if (d.approved) L.push("✓ Deler hjemmenettet (" + esc2(d.subnet) + ").");
+      else if (d.sharing) L.push("⏳ Tilbyr hjemmenettet (" + esc2(d.subnet) + "), men ruten må godkjennes i Tailscale: finn «nas» › Edit route settings.");
+      if (d.exit) L.push(d.exit_ok ? "✓ Kan brukes som utgang: velg «nas» som exit node i Tailscale-appen." : "⏳ Utgang venter på godkjenning i Tailscale.");
+      if (d.key_expiry) L.push("🔑 Innloggingen utløper " + esc2(String(d.key_expiry).slice(0, 10)) + " – slå av «Key expiry» for «nas».");
+      if ((d.addresses || [])[0]) L.push('Adresse: <span class="num">smb://' + esc2(d.addresses[0]) + "/Felles</span>");
+      add(d.sharing ? "Slutt å dele hjemmenettet" : "Del hjemmenettet", () => tsDo("share", !d.sharing), d.sharing ? "" : "primary");
+      add(d.exit ? "Slutt å være utgang" : "Bruk hjemmet som utgang (VPN)", () => tsDo("exit", !d.exit));
+      if ((d.sharing && !d.approved) || (d.exit && !d.exit_ok) || d.key_expiry) add("Godkjenn i Tailscale", () => window.open(d.admin, "_blank"));
+    }
+    $t("#nts-body").innerHTML = L.join("<br>");
+    $t("#nts-btns").innerHTML = "";
+    b.forEach(([label, fn, cls]) => { const x = document.createElement("button"); x.className = (cls || "soft") + " small"; x.textContent = label; x.onclick = fn; $t("#nts-btns").appendChild(x); });
+  }
+  $t("#nts-ref").onclick = loadTs;
+  new IntersectionObserver((es, ob) => { if (es.some((e) => e.isIntersecting)) { ob.disconnect(); loadTs(); } }).observe(tsCard);
 })();

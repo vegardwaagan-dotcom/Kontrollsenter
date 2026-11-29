@@ -149,17 +149,65 @@ def location():
                 return cand
         except OSError:
             continue
-    return configured or ALTERNATIVES[-1]
+    return configured or DEFAULT_IP
 
 
 def _split(loc=None):
-    """//vert/deling/mappe -> (vert, //vert/deling, mappe)"""
+    """//vert/deling/mappe -> (vert, //vert/deling, mappe). Uten loc: når NAS-en ikke svarer hjemme, brukes
+    NAS-ens Tailscale-adresse (virker borte uten at noen PC hjemme står på)."""
     val = loc or location()
     if is_local_path(val):
         return "localhost", val, ""
     parts = val.strip("/").split("/")
     host, share, folder = parts[0], parts[1], "/".join(parts[2:])
+    if loc is None:
+        host = _away_host(host)
     return host, f"//{host}/{share}", folder
+
+
+_AWAY = {}
+
+
+def _reach(host, timeout):
+    try:
+        with socket.create_connection((host, 445), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def ts_nas_ip():
+    """NAS-ens Tailscale-adresse: lært av NAS-styringen, ellers funnet blant Tailscale-maskinene («nas»)."""
+    try:
+        with open(os.path.expanduser("~/.config/systemmonitor/nas_ssh.json"), encoding="utf-8") as f:
+            ip = json.load(f).get("ts_ip")
+        if ip:
+            return ip
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        import tailnas
+        st = tailnas._status() or {}
+        for p in (st.get("Peer") or {}).values():
+            if (p.get("HostName") or "").lower() in ("nas", "personalcloud") and p.get("TailscaleIPs"):
+                return p["TailscaleIPs"][0]
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _away_host(host):
+    """Hjemmeadressen hvis den svarer, ellers NAS-ens Tailscale-adresse (sjekkes høyst hvert minutt)."""
+    c = _AWAY.get(host)
+    if c and time.time() - c[0] < 60:
+        return c[1]
+    use = host
+    if not host.startswith("100.") and not _reach(host, 0.6):
+        ts = ts_nas_ip()
+        if ts and _reach(ts, 1.5):
+            use = ts
+    _AWAY[host] = (time.time(), use)
+    return use
 
 
 def version_tuple(v):
@@ -178,7 +226,7 @@ def on_lan(timeout=1.0):
     """True hvis NAS-en er på samme lokale nett (ikke via ruter/internett) og svarer på SMB, eller er lokal sti."""
     if is_local_path():
         return os.path.isdir(location())
-    host = _split()[0]
+    host = _split(location())[0]                 # hjemmeadressen – ikke Tailscale-adressen
     try:
         host = socket.gethostbyname(host)          # nas.local -> 192.168.1.3 («ip route» vil ha IP-adresse)
     except OSError:

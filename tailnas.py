@@ -45,8 +45,9 @@ def _prefs():
 def home_subnet():
     """Hjemmenettet NAS-en står på, f.eks. «192.168.1.0/24»."""
     try:
-        import nasfiles
-        ip = ipaddress.ip_address(nasfiles.host())
+        import socket
+        import lanupdate
+        ip = ipaddress.ip_address(socket.gethostbyname(lanupdate._split(lanupdate.location())[0]))
     except (ValueError, Exception):  # noqa: BLE001
         return None
     return str(ipaddress.ip_network(f"{ip}/24", strict=False)) if ip.is_private else None

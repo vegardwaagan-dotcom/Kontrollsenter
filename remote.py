@@ -439,6 +439,14 @@ def do_action(win, a):
         if do == "torrent_action":
             import nasctl
             return True, nasctl.torrent_action(str(a.get("action") or ""), str(a.get("value") or ""))
+        if do == "ts":
+            import nastail
+            op, on = str(a.get("op") or ""), bool(a.get("on"))
+            fn = {"share": lambda: nastail.share_home(on), "exit": lambda: nastail.exit_node(on),
+                  "auto": lambda: nastail.auto_update(on), "login": nastail.login}.get(op)
+            if not fn:
+                raise ValueError("ukjent Tailscale-handling")
+            return True, fn()
         if do == "torrent":
             import nastorrent as T
             op = str(a.get("op") or "")
@@ -1473,7 +1481,7 @@ def _handler(remote):
                     return self._send(200, _call_main(lambda: widgets.data(remote.win)))
                 if not self._auth():
                     return
-                if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents"):
+                if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents", "/api/nas/ts"):
                     if (getattr(self, "device", None) or {}).get("role", "full") != "full":
                         return self._send(403, {"error": "denne enheten har begrenset tilgang"})
                     if p == "/api/nas/ctl":
@@ -1482,6 +1490,15 @@ def _handler(remote):
                             return self._send(200, nasctl.status())
                         except Exception as e:  # noqa: BLE001
                             return self._send(502, {"error": str(e)})
+                    if p == "/api/nas/ts":
+                        import nastail
+                        try:
+                            st = nastail.status()
+                            st["addresses"] = nastail.addresses(st)
+                            st["admin"] = nastail.ADMIN_URL
+                            return self._send(200, st)
+                        except Exception as e:  # noqa: BLE001
+                            return self._send(502, {"error": str(e), "addresses": nastail.addresses()})
                     if p == "/api/nas/torrents":
                         import nasctl
                         try:

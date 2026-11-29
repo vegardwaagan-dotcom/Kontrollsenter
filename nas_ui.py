@@ -105,8 +105,9 @@ class NasPage(TabbedPage):
         self.torrent_panel.open_nas = self.open_at
         self.box.append(self.torrent_panel)
         self.tab("utenfor", "Utenfor hjemmet")
-        self._gate_card()
+        self._nas_ts_card()
         self._remote_card()
+        self._gate_card()
         self.finish()
         import funksjoner as F
         self.set_control_enabled(F.on("nas_styring"))
@@ -428,10 +429,116 @@ class NasPage(TabbedPage):
         _bg(lambda: N.login_set(share, u, p), done)
 
     # ---------------------------------------------------------------- utenfor hjemmet
+    # ---------------------------------------------------------------- Tailscale på selve NAS-en
+    def _nas_ts_card(self):
+        c, i = _card("Tailscale på NAS-en", "NAS-en er selv med i Tailscale (kryptert, ingen porter åpnes mot "
+                                            "internett). Da når PC-ene og mobilen den når du er borte – uten at noen "
+                                            "PC hjemme står på.")
+        self.nts_lbl = Gtk.Label(label=_t("Henter Tailscale-status fra NAS-en …"), xalign=0, wrap=True, selectable=True)
+        i.append(self.nts_lbl)
+        self.nts_addr = Gtk.Box(spacing=8)
+        i.append(self.nts_addr)
+        self.nts_btns = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8,
+                                    max_children_per_line=6, homogeneous=False)
+        i.append(self.nts_btns)
+        self.box.append(c)
+        self._nts_refresh()
+
+    def _nts_refresh(self):
+        import nastail
+        _bg(nastail.status, self._nts_show)
+
+    def _nts_show(self, st):
+        import nastail
+        for box in (self.nts_addr, self.nts_btns):
+            while (b := box.get_first_child()) is not None:
+                box.remove(b)
+
+        def btn(label, fn, css=None, box=None):
+            b = Gtk.Button(label=_t(label))
+            if css:
+                b.add_css_class(css)
+            b.connect("clicked", lambda *_: fn())
+            (box or self.nts_btns).append(b)
+
+        def admin():
+            Gtk.UriLauncher(uri=nastail.ADMIN_URL).launch(self.get_root(), None, None, None)
+        btn("↻", self._nts_refresh, box=self.nts_addr)
+        if isinstance(st, Exception):
+            addrs = nastail.addresses()
+            self.nts_lbl.set_label(_t("Fikk ikke kontakt med NAS-en over SSH: ") + str(st) + "\n"
+                                   + _t("Koble til under fanen «Styring» for å styre Tailscale på NAS-en.")
+                                   + (("\n" + _t("Kjent Tailscale-adresse: ") + ", ".join(addrs)) if addrs else ""))
+            return
+        if not st.get("installed"):
+            self.nts_lbl.set_label(_t("Tailscale er ikke installert på NAS-en."))
+            btn("Installer Tailscale på NAS-en", lambda: self._nts_do(nastail.install), "suggested-action")
+            return
+        if not st.get("running"):
+            self.nts_lbl.set_label(_t("Tailscale på NAS-en er ikke logget inn ({s}).").format(s=st.get("state") or "?"))
+            btn("Logg inn NAS-en", lambda: self._nts_do(nastail.login, open_result=True), "suggested-action")
+            return
+        ip4 = next((x for x in st.get("ips") or [] if ":" not in x), "")
+        lines = [_t("● NAS-en er med i Tailscale som {d} ({ip}) · Tailscale {v}").format(
+                     d=st.get("dns") or st.get("host"), ip=ip4, v=st.get("version") or "?"),
+                 _t("✓ Kontrollsenter bruker denne adressen av seg selv når du er borte – NAS-disken, oppdateringer, "
+                    "chat og familie virker uten at noen PC hjemme står på.")]
+        if st.get("approved"):
+            lines.append(_t("✓ NAS-en deler hjemmenettet ({s}) – også de andre tingene hjemme kan nås borte.").format(
+                s=st["subnet"]))
+        elif st.get("sharing"):
+            lines.append(_t("⏳ NAS-en tilbyr hjemmenettet ({s}), men ruten er ikke godkjent ennå. Trykk «Godkjenn i "
+                            "Tailscale», finn «nas», velg ⋯ › Edit route settings og slå på {s}.").format(s=st["subnet"]))
+        if st.get("exit"):
+            lines.append(_t("✓ NAS-en kan brukes som utgang (all trafikk hjemmefra) – velg «nas» som exit node i "
+                            "Tailscale på mobilen/PC-en.") if st.get("exit_ok") else
+                         _t("⏳ NAS-en tilbys som utgang – godkjenn «Use as exit node» for «nas» i Tailscale."))
+        if st.get("key_expiry"):
+            lines.append(_t("🔑 Innloggingen til NAS-en utløper {d}. Slå av «Key expiry» for «nas» i Tailscale, så "
+                            "den aldri faller ut.").format(d=str(st["key_expiry"])[:10]))
+        if not st.get("pc_ts"):
+            lines.append(_t("Denne PC-en er ikke i Tailscale ennå – installer det under Programmer og logg inn med "
+                            "samme konto (det samme på mobilen)."))
+        self.nts_lbl.set_label("\n".join(lines))
+        for a in nastail.addresses(st)[:1]:
+            url = f"smb://{a}/{N.default_share()}"
+            lb = Gtk.Label(label=_t("Adresse borte: ") + url, xalign=0, selectable=True, hexpand=True, wrap=True)
+            self.nts_addr.prepend(lb)
+            btn("Kopier", lambda u=url: Gdk.Display.get_default().get_clipboard().set(u), box=self.nts_addr)
+            if not IS_WIN:
+                btn("Åpne", lambda u=url: Gtk.UriLauncher(uri=u).launch(self.get_root(), None, None, None),
+                    box=self.nts_addr)
+        if st.get("sharing"):
+            btn("Slutt å dele hjemmenettet", lambda: self._nts_do(lambda: nastail.share_home(False)))
+        else:
+            btn("Del hjemmenettet fra NAS-en", lambda: self._nts_do(lambda: nastail.share_home(True), True),
+                "suggested-action")
+        if (st.get("sharing") and not st.get("approved")) or (st.get("exit") and not st.get("exit_ok")) \
+                or st.get("key_expiry"):
+            btn("Godkjenn i Tailscale", admin, "suggested-action" if st.get("sharing") and not st.get("approved")
+                else None)
+        btn("Slutt å være utgang" if st.get("exit") else "Bruk hjemmet som utgang (VPN)",
+            lambda: self._nts_do(lambda: nastail.exit_node(not st.get("exit")), not st.get("exit")))
+        btn("Slå av automatisk oppdatering" if st.get("auto_update") else "Oppdater Tailscale automatisk",
+            lambda: self._nts_do(lambda: nastail.auto_update(not st.get("auto_update"))))
+
+    def _nts_do(self, fn, open_admin=False, open_result=False):
+        import nastail
+        self.nts_lbl.set_label(_t("Arbeider på NAS-en …"))
+
+        def done(r):
+            if isinstance(r, Exception):
+                self.nts_lbl.set_label("✗ " + str(r))
+                return
+            url = r if open_result and str(r).startswith("http") else (nastail.ADMIN_URL if open_admin else None)
+            if url:
+                Gtk.UriLauncher(uri=url).launch(self.get_root(), None, None, None)
+            GLib.timeout_add_seconds(2, lambda: (self._nts_refresh(), False)[1])
+        _bg(fn, done)
+
     def _remote_card(self):
-        c, i = _card("Utenfor hjemmet", "Nå NAS-en når du er borte – gjennom Tailscale (kryptert, ingen porter åpnes "
-                                        "mot internett). Mobilappen går via PC-en den er koblet til, så den virker borte "
-                                        "så lenge PC-en hjemme er på.")
+        c, i = _card("Tailscale på denne PC-en", "Denne PC-en kan også dele hjemmenettet (hvis NAS-en ikke gjør det). "
+                                                 "Mobilappen går via PC-en den er koblet til.")
         self.ts_lbl = Gtk.Label(xalign=0, wrap=True)
         i.append(self.ts_lbl)
         self.ts_btns = Gtk.Box(spacing=8)
@@ -454,6 +561,8 @@ class NasPage(TabbedPage):
         if not st.get("running"):
             self.ts_lbl.set_label(_t("Tailscale er installert, men ikke på. Slå det på og logg inn."))
             return
+        import lanupdate
+        nas_ts = bool(lanupdate.ts_nas_ip())
         lines = []
         if st.get("approved"):
             lines.append(_t("✓ Denne PC-en deler hjemmenettet ({s}) – NAS-en kan nås utenfra.").format(s=st["subnet"]))
@@ -464,6 +573,8 @@ class NasPage(TabbedPage):
         elif st.get("router"):
             lines.append(_t("✓ {pc} deler hjemmenettet ({s}).").format(pc=st["router"], s=st["subnet"]) +
                          ("" if st.get("router_online", True) else _t(" Den er av nå – NAS-en kan ikke nås utenfra.")))
+        elif nas_ts:
+            lines.append(_t("NAS-en har Tailscale selv (kortet over), så denne PC-en trenger ikke dele hjemmenettet."))
         else:
             lines.append(_t("Ingen PC deler hjemmenettet ennå. Gjør det fra en PC hjemme som står på mest (f.eks. "
                             "denne): trykk «Del hjemmenettet». Det spør om passordet én gang."))
@@ -480,7 +591,7 @@ class NasPage(TabbedPage):
             self.ts_btns.append(b)
         if not st.get("here_shares"):
             btn("Del hjemmenettet herfra", lambda: self._ts_do(lambda: tailnas.share_home(True), open_admin=True),
-                "suggested-action")
+                None if nas_ts else "suggested-action")
         else:
             btn("Slutt å dele", lambda: self._ts_do(lambda: tailnas.share_home(False)))
         if st.get("here_shares") and not st.get("approved"):
