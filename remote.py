@@ -439,6 +439,24 @@ def do_action(win, a):
         if do == "torrent_action":
             import nasctl
             return True, nasctl.torrent_action(str(a.get("action") or ""), str(a.get("value") or ""))
+        if do == "torrent":
+            import nastorrent as T
+            op = str(a.get("op") or "")
+            if op == "add":
+                return True, T.add(a.get("uri"), folder=a.get("dir") or None, paused=bool(a.get("paused")))
+            if op == "move":
+                return True, T.move(a.get("ids"), a.get("dir"))
+            if op == "session":
+                return True, T.set_session(**dict(a.get("set") or {}))
+            if op == "files-set":
+                return True, T.set_files(a.get("id"), a.get("wanted") or (), a.get("unwanted") or ())
+            if op == "files":
+                return True, json.dumps(T.files(a.get("id")), ensure_ascii=False)
+            if op == "web":
+                return True, json.dumps(T.web_info())
+            if op == "setup":
+                return True, T.setup()
+            return True, T.act(op, a.get("ids"))
         raise ValueError("ukjent NAS-handling")
     if kind == "autologin":
         import autologin
@@ -1562,6 +1580,25 @@ def _handler(remote):
                         os.unlink(tmp)
                     except OSError:
                         pass
+            if p == "/api/nas/torrentfile":                # .torrent-fil fra mobilen -> Transmission på NAS-en
+                if not self._auth():
+                    return
+                if (getattr(self, "device", None) or {}).get("role", "full") != "full":
+                    return self._send(403, {"error": "denne enheten har begrenset tilgang"})
+                q = parse_qs(urlparse(self.path).query)
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 < n <= 10 * 1024 * 1024:
+                    return self._send(413, {"error": "fila er tom eller for stor til å være en .torrent-fil"})
+                try:
+                    import nastorrent
+                    data = self.rfile.read(n)
+                    msg = nastorrent.add(data=data, folder=(q.get("dir") or [""])[0] or None,
+                                         paused=(q.get("paused") or [""])[0] == "1")
+                    return self._send(200, {"ok": True, "msg": msg})
+                except ValueError as e:
+                    return self._send(400, {"ok": False, "error": str(e)})
+                except Exception as e:  # noqa: BLE001
+                    return self._send(502, {"ok": False, "error": str(e)})
             if p == "/api/phonecam":                       # mobilen som webkamera: ett JPEG-bilde per kall
                 if not self._remote_on():
                     return

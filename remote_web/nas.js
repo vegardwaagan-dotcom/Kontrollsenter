@@ -116,7 +116,7 @@
     + '<p class="dim small" id="nctl-st">Trykk ↻ for å hente Debian 12-status</p>'
     + '<div class="row wrap" role="tablist" aria-label="NAS-styring">'
     + '<button class="soft small" id="nctl-tab-status" role="tab" aria-selected="true">Oversikt</button>'
-    + '<button class="soft small" id="nctl-tab-torrents" role="tab" aria-selected="false">Torrentfiler</button></div>'
+    + '<button class="soft small" id="nctl-tab-torrents" role="tab" aria-selected="false">Torrent</button></div>'
     + '<div id="nctl-body" role="tabpanel"></div><div id="nctl-torrents" role="tabpanel" hidden></div>';
   host.appendChild(ctlCard);
   const $c = (s) => ctlCard.querySelector(s);
@@ -131,60 +131,189 @@
     $c("#nctl-tab-torrents").setAttribute("aria-selected", name === "torrents");
     $c("#nctl-tab-status").classList.toggle("on", name === "status");
     $c("#nctl-tab-torrents").classList.toggle("on", name === "torrents");
+    torAuto(name === "torrents");
     if (name === "torrents") loadTorrents();
     else if (ctlLoaded) loadCtl();
   }
 
-  async function loadTorrents() {
+  // ---- Torrent (Transmission på NAS-en) ----
+  const torState = { filter: "alle", timer: 0, busy: false, menu: false };
+  const torEta = (s) => s == null || s < 0 ? "" : s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min"
+    : s < 172800 ? Math.floor(s / 3600) + " t " + Math.round(s % 3600 / 60) + " min" : Math.round(s / 86400) + " døgn";
+  const torShort = (p) => { const a = String(p || "").split("/").filter(Boolean); return (a[0] === "srv" && /^dev-disk/.test(a[1] || "") ? a.slice(2) : a).join("/") || p; };
+  const torMatch = (t, f) => f === "aktive" ? (!t.done && t.status > 0) || t.rateDownload > 0 : f === "ferdige" ? t.done
+    : f === "pause" ? t.status === 0 : f === "feil" ? !!(t.error || t.hint) : true;
+  async function torDo(body, quiet) {
+    const r = await act(Object.assign({ a: "nas", do: "torrent" }, body), true);
+    if (r && !quiet) toast(r.ok ? r.msg : "Feil: " + (r.msg || "ukjent"));
+    loadTorrents(true);
+    return r;
+  }
+  function torAuto(on) {
+    clearInterval(torState.timer); torState.timer = 0;
+    if (on) torState.timer = setInterval(() => {
+      if (document.hidden || ctlTab !== "torrents" || torState.menu || $c("#nctl-torrents").hidden) return;
+      loadTorrents(true);
+    }, 5000);
+  }
+  async function loadTorrents(quiet) {
     const box = $c("#nctl-torrents");
-    box.innerHTML = '<p class="dim small">Henter torrentlisten fra NAS-en …</p>';
+    if (torState.busy) return;
+    torState.busy = true;
+    if (!quiet) box.innerHTML = '<p class="dim small">Henter torrentlisten fra NAS-en …</p>';
     let data;
     try { data = await api("/api/nas/torrents"); }
-    catch (e) { box.innerHTML = '<p class="dim small">✗ ' + esc2(e.message) + '</p><button class="soft small" id="tor-ref">Prøv igjen</button>'; box.querySelector("#tor-ref").onclick = loadTorrents; return; }
-    const status = ["Stoppet", "Venter på kontroll", "Kontrollerer", "Venter på nedlasting", "Laster ned", "Venter på deling", "Deler"];
-    const rows = (data.torrents || []).map((t) => {
-      const pct = Math.max(0, Math.min(100, Math.round((t.percentDone || 0) * 100)));
-      const active = [1, 2, 3, 4, 5, 6].includes(t.status);
-      return '<div class="card"><div class="row between"><b>' + esc2(t.name) + '</b><span class="small">' + pct + '%</span></div>'
-        + '<div class="dim small">' + esc2(status[t.status] || "Ukjent status") + ' · ' + human(t.totalSize || 0)
-        + ' · ↓ ' + human(t.rateDownload || 0) + '/s · ↑ ' + human(t.rateUpload || 0) + '/s'
-        + (t.errorString ? ' · ⚠ ' + esc2(t.errorString) : '') + '</div><div class="row wrap">'
-        + '<button class="soft small" data-tor="' + t.id + '" data-tact="' + (active ? "stop" : "start") + '">' + (active ? "⏸ Sett på pause" : "▶ Start") + '</button>'
-        + '<button class="soft small" data-tor="' + t.id + '" data-tact="remove">Fjern fra listen</button></div></div>';
-    }).join("");
-    const dests = data.destinations || [];
-    box.innerHTML = '<div class="row wrap"><label class="small" for="tor-dir">Nedlastingssted for nye torrenter</label>'
-      + '<select id="tor-dir" aria-label="Velg nedlastingsmappe">' + dests.map((d) => '<option' + (d === data.download_dir ? ' selected' : '') + '>' + esc2(d) + '</option>').join("") + '</select>'
-      + '<button class="soft small" id="tor-dir-save">Bruk valgt mappe</button></div>'
-      + '<div class="row wrap"><input id="tor-dir-custom" placeholder="Eller skriv mappebane på NAS-en, f.eks. /srv/disk/Nedlastinger" aria-label="Egendefinert nedlastingsmappe">'
-      + '<button class="soft small" id="tor-dir-custom-save">Bruk mappebane</button></div>'
-      + '<div class="dim small">Nåværende mappe: ' + esc2(data.download_dir || "ukjent") + ' · valget gjelder nye torrenter.</div>'
-      + '<div class="row wrap"><input id="tor-uri" placeholder="Magnetlenke eller torrent-URL" aria-label="Magnetlenke eller torrent-URL">'
-      + '<button class="primary small" id="tor-add">＋ Legg til</button><button class="soft small" id="tor-ref">↻ Oppdater</button></div>'
-      + '<p class="dim small">' + (rows ? (data.torrents.length + ' torrent(er)') : 'Ingen torrentfiler')
-      + ' · Fjerning fra listen beholder nedlastede filer på NAS-en.</p>' + rows;
-    box.querySelector("#tor-ref").onclick = loadTorrents;
-    box.querySelector("#tor-dir-save").onclick = () => saveTorrentDir(box.querySelector("#tor-dir").value);
-    box.querySelector("#tor-dir-custom-save").onclick = () => saveTorrentDir(box.querySelector("#tor-dir-custom").value.trim());
-    async function saveTorrentDir(path) {
-      if (!path) return;
-      const r = await act({ a: "nas", do: "torrent_action", action: "set_dir", value: path });
-      if (r && r.msg) toast(r.msg);
-      loadTorrents();
+    catch (e) {
+      torState.busy = false;
+      box.innerHTML = '<p class="dim small">✗ ' + esc2(e.message) + '</p><button class="soft small" id="tor-ref">Prøv igjen</button>'
+        + (/passord/i.test(e.message) ? ' <button class="soft small" id="tor-fix">Koble til på nytt</button>' : "");
+      box.querySelector("#tor-ref").onclick = () => loadTorrents();
+      const fx = box.querySelector("#tor-fix"); if (fx) fx.onclick = () => torDo({ op: "setup" });
+      return;
     }
-    box.querySelector("#tor-add").onclick = async () => {
-      const uri = box.querySelector("#tor-uri").value.trim(); if (!uri) return;
-      const btn = box.querySelector("#tor-add"); btn.disabled = true;
-      try { const r = await act({ a: "nas", do: "torrent_action", action: "add", value: uri }); if (r && r.msg) toast(r.msg); loadTorrents(); }
-      catch (e) { toast("Kunne ikke legge til torrent: " + e.message); btn.disabled = false; }
+    torState.busy = false;
+    if (torState.menu) return;                                  // ikke tegn på nytt mens en meny er åpen
+    const st = data.stats || {}, ses = data.session || {}, dests = data.destinations || [];
+    const list = (data.torrents || []).slice().sort((a, b) => (a.done - b.done) || (a.queuePosition - b.queuePosition));
+    const shown = list.filter((t) => torMatch(t, torState.filter));
+    const rows = shown.map((t) => {
+      const pct = Math.max(0, Math.min(1, t.percentDone || 0)), size = t.sizeWhenDone || t.totalSize || 0;
+      const bits = [esc2(t.state || ""), human(size - (t.leftUntilDone || 0)) + " av " + human(size)];
+      if (t.rateDownload) bits.push("↓ " + human(t.rateDownload) + "/s");
+      if (t.rateUpload) bits.push("↑ " + human(t.rateUpload) + "/s");
+      if (!t.done && torEta(t.eta)) bits.push("ferdig om " + torEta(t.eta));
+      bits.push("delt " + Math.max(0, t.uploadRatio || 0).toFixed(2) + "×");
+      bits.push((t.peersConnected || 0) + " tilkoblet" + (t.seeds >= 0 ? " · " + t.seeds + " kilder" : ""));
+      const warn = t.error ? t.errorString : t.hint;
+      return '<div class="card tor-it"><div class="row between"><b class="tor-name">' + esc2(t.name) + '</b><span class="small num">'
+        + (pct >= 1 ? "✓ 100 %" : (pct * 100).toFixed(1) + " %") + '</span></div>'
+        + '<div class="tor-bar"><i style="width:' + (pct * 100).toFixed(1) + '%"' + (t.done ? ' class="ok"' : "") + '></i></div>'
+        + '<div class="dim small">' + bits.join(" · ") + '</div>'
+        + (warn ? '<div class="small tor-warn">⚠ ' + esc2(warn) + '</div>' : "")
+        + '<div class="row wrap"><button class="soft small" data-t="' + t.id + '" data-op="' + (t.status === 0 ? "start" : "stop") + '">'
+        + (t.status === 0 ? "▶ Start" : "⏸ Pause") + '</button>'
+        + (t.nas ? '<button class="soft small" data-open="' + esc2(JSON.stringify(t.nas)) + '">📁 Åpne mappa</button>' : "")
+        + '<select class="tor-more" data-t="' + t.id + '" aria-label="Flere valg"><option value="">Mer …</option>'
+        + '<option value="start-now">⏩ Start nå (forbi køen)</option><option value="verify">🔍 Kontroller filene</option>'
+        + '<option value="reannounce">📡 Spør trackerne på nytt</option><option value="queue-top">⤒ Først i køen</option>'
+        + '<option value="queue-bottom">⤓ Sist i køen</option><option value="files">🗂 Velg filer …</option>'
+        + '<option value="move">➜ Flytt til mappe …</option><option value="remove">✕ Fjern fra listen</option>'
+        + '<option value="remove-data">🗑 Fjern og slett filene</option></select></div></div>';
+    }).join("");
+    const opt = (v, txt) => '<option value="' + v + '"' + (torState.filter === v ? " selected" : "") + ">" + txt + "</option>";
+    box.innerHTML = '<div class="dim small">↓ ' + human(st.down || 0) + '/s · ↑ ' + human(st.up || 0) + '/s · ' + (st.active || 0)
+      + ' aktive · ' + (st.paused || 0) + ' på pause' + (data.free != null ? ' · ' + human(data.free) + ' ledig' : "") + '</div>'
+      + '<div class="row wrap"><button class="soft small" id="tor-all-start">▶ Start alle</button>'
+      + '<button class="soft small" id="tor-all-stop">⏸ Pause alle</button>'
+      + '<button class="soft small' + (ses["alt-speed-enabled"] ? " on" : "") + '" id="tor-turtle">🐢 Skilpaddefart' + (ses["alt-speed-enabled"] ? " (på)" : "") + '</button>'
+      + '<button class="soft small" id="tor-ref">↻</button></div>'
+      + '<div class="row wrap"><input id="tor-uri" placeholder="Magnetlenke eller https-lenke til .torrent" aria-label="Magnetlenke">'
+      + '<button class="primary small" id="tor-add">＋ Legg til</button>'
+      + '<label class="soft small btn-like">📄 .torrent-fil<input type="file" id="tor-file" accept=".torrent,application/x-bittorrent" multiple hidden></label></div>'
+      + '<div class="row wrap"><select id="tor-dest" aria-label="Lagres i"><option value="">Lagres i standardmappa</option>'
+      + dests.map((d, i) => '<option value="' + i + '">' + esc2(torShort(d)) + "</option>").join("") + '</select>'
+      + '<label class="small"><input type="checkbox" id="tor-paused"> Start på pause</label></div>'
+      + '<div class="row wrap"><select id="tor-filter" aria-label="Vis">' + opt("alle", "Alle") + opt("aktive", "Aktive") + opt("ferdige", "Ferdige")
+      + opt("pause", "På pause") + opt("feil", "Feil") + '</select><span class="dim small">' + shown.length + " av " + list.length + '</span></div>'
+      + (rows || '<p class="dim small">' + (list.length ? "Ingen i dette utvalget" : "Ingen torrenter ennå") + "</p>")
+      + '<details id="tor-set"><summary class="small">⚙️ Fart, deling og nettsiden</summary>'
+      + '<div class="tor-grid">'
+      + '<label class="small">Maks nedlasting (kB/s, 0 = fri)<input type="number" min="0" id="ts-down" value="' + (ses["speed-limit-down-enabled"] ? ses["speed-limit-down"] : 0) + '"></label>'
+      + '<label class="small">Maks opplasting (kB/s, 0 = fri)<input type="number" min="0" id="ts-up" value="' + (ses["speed-limit-up-enabled"] ? ses["speed-limit-up"] : 0) + '"></label>'
+      + '<label class="small">🐢 ned (kB/s)<input type="number" min="1" id="ts-tdown" value="' + (ses["alt-speed-down"] || 50) + '"></label>'
+      + '<label class="small">🐢 opp (kB/s)<input type="number" min="1" id="ts-tup" value="' + (ses["alt-speed-up"] || 50) + '"></label>'
+      + '<label class="small">Slutt å dele ved forhold (0 = aldri)<input type="number" min="0" step="0.5" id="ts-ratio" value="' + (ses.seedRatioLimited ? ses.seedRatioLimit : 0) + '"></label>'
+      + '<label class="small">Samtidige nedlastinger (0 = alle)<input type="number" min="0" id="ts-queue" value="' + (ses["download-queue-enabled"] ? ses["download-queue-size"] : 0) + '"></label>'
+      + '<label class="small">Standardmappe<select id="ts-dir">' + dests.map((d, i) => '<option value="' + i + '"' + (d === ses["download-dir"] ? " selected" : "") + ">" + esc2(torShort(d)) + "</option>").join("") + "</select></label>"
+      + '</div><div class="row wrap"><button class="primary small" id="ts-save">Lagre</button>'
+      + '<button class="soft small" id="ts-web">Vis nettside og passord</button></div><div class="small" id="ts-webinfo"></div></details>';
+    const q = (s) => box.querySelector(s);
+    q("#tor-ref").onclick = () => loadTorrents();
+    q("#tor-all-start").onclick = () => torDo({ op: "start" });
+    q("#tor-all-stop").onclick = () => torDo({ op: "stop" });
+    q("#tor-turtle").onclick = () => torDo({ op: "session", set: { "alt-speed-enabled": !ses["alt-speed-enabled"] } });
+    q("#tor-filter").onchange = () => { torState.filter = q("#tor-filter").value; loadTorrents(true); };
+    const destOf = () => { const v = q("#tor-dest").value; return v === "" ? "" : dests[+v]; };
+    q("#tor-add").onclick = async () => {
+      const uri = q("#tor-uri").value.trim(); if (!uri) return;
+      await torDo({ op: "add", uri, dir: destOf(), paused: q("#tor-paused").checked });
     };
-    box.querySelectorAll("[data-tor]").forEach((b) => b.onclick = async () => {
-      const action = b.dataset.tact;
-      if (action === "remove" && !(await confirmDlg("Fjerne torrenten fra listen? De nedlastede filene blir liggende på NAS-en."))) return;
-      b.disabled = true;
-      try { const r = await act({ a: "nas", do: "torrent_action", action, value: b.dataset.tor }); if (r && r.msg) toast(r.msg); loadTorrents(); }
-      catch (e) { toast("Torrent-handlingen feilet: " + e.message); b.disabled = false; }
+    q("#tor-file").onchange = async () => {
+      const files = [...q("#tor-file").files], dir = destOf(), paused = q("#tor-paused").checked;
+      for (const f of files) {
+        try {
+          const r = await fetch("/api/nas/torrentfile?dir=" + encodeURIComponent(dir) + "&paused=" + (paused ? 1 : 0),
+            { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/x-bittorrent" }, body: f });
+          const j = await r.json(); toast(j.ok === false || !r.ok ? "✗ " + f.name + ": " + (j.error || r.statusText) : j.msg);
+        } catch (e) { toast("✗ " + f.name + ": " + e.message); }
+      }
+      loadTorrents(true);
+    };
+    const det = q("#tor-set");
+    det.ontoggle = () => { torState.menu = det.open; };
+    q("#ts-save").onclick = () => {
+      const n = (id) => Math.max(0, +q(id).value || 0), down = n("#ts-down"), up = n("#ts-up"), ratio = n("#ts-ratio"), qs = n("#ts-queue");
+      const set = { "speed-limit-down-enabled": down > 0, "speed-limit-up-enabled": up > 0, "alt-speed-down": Math.max(1, n("#ts-tdown")),
+        "alt-speed-up": Math.max(1, n("#ts-tup")), seedRatioLimited: ratio > 0, "download-queue-enabled": qs > 0 };
+      if (down) set["speed-limit-down"] = down; if (up) set["speed-limit-up"] = up;
+      if (ratio) set.seedRatioLimit = ratio; if (qs) set["download-queue-size"] = qs;
+      if (dests.length) set["download-dir"] = dests[+q("#ts-dir").value];
+      torState.menu = false; torDo({ op: "session", set });
+    };
+    q("#ts-web").onclick = async () => {
+      const r = await act({ a: "nas", do: "torrent", op: "web" }, true);
+      if (!r || !r.ok) return;
+      const w = JSON.parse(r.msg);
+      q("#ts-webinfo").innerHTML = w.known ? '<a href="' + esc2(w.url) + '" target="_blank" rel="noopener">' + esc2(w.url) + "</a><br>Bruker: <b>"
+        + esc2(w.user) + "</b> · Passord: <b>" + esc2(w.password) + "</b>" : "Passordet er ukjent – trykk «Prøv igjen» etter at PC-en har koblet til.";
+    };
+    box.querySelectorAll("button[data-op]").forEach((b) => b.onclick = () => torDo({ op: b.dataset.op, ids: [+b.dataset.t] }));
+    box.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => {
+      const [s, p] = JSON.parse(b.dataset.open); share = s; $n("#nas-share").value = s; go(p || "");
+      card.scrollIntoView({ behavior: "smooth" });
     });
+    box.querySelectorAll(".tor-more").forEach((sel) => {
+      sel.onfocus = () => { torState.menu = true; };
+      sel.onblur = () => { torState.menu = false; };
+      sel.onchange = async () => {
+        const op = sel.value, id = +sel.dataset.t, t = list.find((x) => x.id === id) || {};
+        sel.value = ""; torState.menu = false;
+        if (!op) return;
+        if (op === "remove" || op === "remove-data") {
+          if (!(await confirmDlg(op === "remove" ? "Fjerne «" + t.name + "» fra listen? Filene blir liggende."
+            : "Fjerne «" + t.name + "» OG slette de nedlastede filene fra NAS-en? Det kan ikke angres."))) return;
+          return torDo({ op, ids: [id] });
+        }
+        if (op === "move") {
+          const names = dests.map((d, i) => (i + 1) + ") " + torShort(d)).join("\n");
+          const v = prompt("Flytt til hvilken mappe? Skriv nummeret:\n" + names); const d = dests[(+v || 0) - 1];
+          if (d) torDo({ op: "move", ids: [id], dir: d });
+          return;
+        }
+        if (op === "files") return torFiles(id);
+        torDo({ op, ids: [id] });
+      };
+    });
+  }
+  async function torFiles(id) {
+    const r = await act({ a: "nas", do: "torrent", op: "files", id }, true);
+    if (!r || !r.ok) return;
+    const f = JSON.parse(r.msg), box = $c("#nctl-torrents");
+    torState.menu = true;
+    const div = document.createElement("div"); div.className = "card";
+    div.innerHTML = "<b>" + esc2(f.name) + '</b><p class="dim small">Kryss av filene som skal lastes ned.</p>'
+      + f.files.slice(0, 1500).map((x) => '<label class="small row"><input type="checkbox" data-i="' + x.i + '"' + (x.wanted ? " checked" : "") + "> "
+        + esc2(x.name) + ' <span class="dim">(' + human(x.size) + ", " + (x.size ? Math.round(x.done / x.size * 100) : 100) + " %)</span></label>").join("")
+      + '<div class="row"><button class="primary small" id="tf-save">Lagre</button><button class="soft small" id="tf-cancel">Avbryt</button></div>';
+    box.prepend(div);
+    div.scrollIntoView({ behavior: "smooth" });
+    div.querySelector("#tf-cancel").onclick = () => { torState.menu = false; div.remove(); };
+    div.querySelector("#tf-save").onclick = () => {
+      const want = [], drop = [];
+      div.querySelectorAll("input[data-i]").forEach((c) => { const x = f.files[+c.dataset.i]; if (c.checked && !x.wanted) want.push(x.i); if (!c.checked && x.wanted) drop.push(x.i); });
+      torState.menu = false; div.remove();
+      if (want.length || drop.length) torDo({ op: "files-set", id, wanted: want, unwanted: drop });
+    };
   }
 
   async function loadCtl() {

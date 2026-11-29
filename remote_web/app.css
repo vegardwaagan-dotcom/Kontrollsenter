@@ -1135,3 +1135,13 @@ body.fa-open { overflow: hidden; }
 #c-nas #nas-login[hidden] { display: none; }
 #c-nas .nas-it { padding: 4px 2px; min-height: 0; }
 #c-nas .nas-it button { min-height: 32px; padding: 2px 12px; }
+
+/* Torrent på NAS-en */
+.tor-it .tor-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.tor-bar { height: 6px; border-radius: 3px; background: var(--line, rgba(127, 127, 127, .25)); overflow: hidden; margin: 6px 0; }
+.tor-bar i { display: block; height: 100%; background: var(--acc, #3584e4); border-radius: 3px; transition: width .4s; }
+.tor-bar i.ok { background: #2ec27e; }
+.tor-warn { color: var(--warn, #e5a50a); margin: 4px 0; }
+.tor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.tor-grid label { display: flex; flex-direction: column; gap: 4px; }
+.tor-grid input, .tor-grid select { width: 100%; box-sizing: border-box; }

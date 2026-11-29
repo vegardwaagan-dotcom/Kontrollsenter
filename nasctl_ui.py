@@ -220,7 +220,6 @@ class NasCtlPanel(Gtk.Box):
         self._render_services_card(st)
         self._render_samba_card(st)
         self._render_updates_power_card(st)
-        self._render_torrents_card()
 
     def _render_reconnect_bar(self):
         c, i = _card("Tilkobling", "NAS-en svarte ikke over SSH. Du kan prøve på nytt, vekke den med Wake-on-LAN, "
@@ -995,104 +994,6 @@ class NasCtlPanel(Gtk.Box):
         r2.append(pb)
         i.append(r2)
         self.body.append(c)
-
-    def _render_torrents_card(self):
-        c, i = _card("Torrentfiler", "Styr Transmission på Debian-NAS-en. Fjerning fra listen beholder filene som allerede er lastet ned.")
-        self.torrent_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        i.append(self.torrent_list)
-        destrow = Gtk.Box(spacing=8)
-        self.torrent_dest = Gtk.DropDown.new(Gtk.StringList.new([]), None)
-        save_dest = Gtk.Button(label=_t("Bruk nedlastingsmappe"))
-        save_dest.connect("clicked", lambda *_: self._torrent_save_dir())
-        destrow.append(self.torrent_dest)
-        destrow.append(save_dest)
-        i.append(destrow)
-        addrow = Gtk.Box(spacing=8)
-        self.torrent_uri = Gtk.Entry(placeholder_text=_t("Magnetlenke eller torrent-URL"), hexpand=True)
-        add = Gtk.Button(label=_t("Legg til"))
-        add.add_css_class("suggested-action")
-        add.connect("clicked", lambda *_: self._torrent_add())
-        refresh = Gtk.Button(label=_t("Oppdater"))
-        refresh.connect("clicked", lambda *_: self._load_torrents())
-        addrow.append(self.torrent_uri)
-        addrow.append(add)
-        addrow.append(refresh)
-        i.append(addrow)
-        self.body.append(c)
-        self._load_torrents()
-
-    def _load_torrents(self):
-        if not hasattr(self, "torrent_list"):
-            return
-        _clear(self.torrent_list)
-        self.torrent_list.append(Gtk.Label(label=_t("Henter torrentlisten …"), xalign=0))
-
-        def done(result):
-            _clear(self.torrent_list)
-            if isinstance(result, Exception):
-                self.torrent_list.append(Gtk.Label(label="✗ " + str(result), xalign=0, wrap=True))
-                return
-            destinations = result.get("destinations", [])
-            self.torrent_dest.set_model(Gtk.StringList.new(destinations or [_t("Ingen mapper funnet")]))
-            self.torrent_dest.set_selected(max(0, destinations.index(result.get("download_dir"))) if result.get("download_dir") in destinations else 0)
-            torrents = result.get("torrents", [])
-            if not torrents:
-                self.torrent_list.append(Gtk.Label(label=_t("Ingen torrentfiler"), xalign=0))
-                return
-            states = ("Stoppet", "Venter på kontroll", "Kontrollerer", "Venter på nedlasting", "Laster ned", "Venter på deling", "Deler")
-            for t in torrents:
-                row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-                title = Gtk.Label(label=f"{t.get('name', '')} · {round((t.get('percentDone') or 0) * 100)}%", xalign=0, wrap=True)
-                sub = Gtk.Label(label=f"{states[t['status']] if isinstance(t.get('status'), int) and 0 <= t['status'] < len(states) else 'Ukjent'} · {NF.human(t.get('totalSize') or 0)} · ↓ {NF.human(t.get('rateDownload') or 0)}/s · ↑ {NF.human(t.get('rateUpload') or 0)}/s", xalign=0)
-                sub.add_css_class("dim-label")
-                row.append(title)
-                row.append(sub)
-                buttons = Gtk.Box(spacing=6)
-                active = t.get("status") in (1, 2, 3, 4, 5, 6)
-                toggle = Gtk.Button(label=_t("Sett på pause" if active else "Start"))
-                toggle.connect("clicked", lambda *_a, tid=t["id"], action="stop" if active else "start":
-                                self._torrent_do(action, tid))
-                remove = Gtk.Button(label=_t("Fjern fra listen"))
-                remove.connect("clicked", lambda *_a, tid=t["id"], name=t.get("name", ""): self._confirm(
-                    "Fjerne torrenten?", f"{name}\nTorrenten fjernes fra Transmission, men de nedlastede filene blir liggende.",
-                    "Fjern", lambda: self._torrent_do("remove", tid)))
-                buttons.append(toggle)
-                buttons.append(remove)
-                row.append(buttons)
-                row.add_css_class("card")
-                self.torrent_list.append(row)
-        _bg(C.torrents, done)
-
-    def _torrent_save_dir(self):
-        selected = self.torrent_dest.get_selected_item()
-        path = selected.get_string() if selected and hasattr(selected, "get_string") else ""
-        if not path or path == _t("Ingen mapper funnet"):
-            return
-
-        def done(result):
-            self.status_lbl.set_label(("✗ " if isinstance(result, Exception) else "") + str(result))
-            self._load_torrents()
-        _bg(lambda: C.torrent_action("set_dir", path), done)
-
-    def _torrent_do(self, action, tid):
-        self.status_lbl.set_label(_t("Oppdaterer torrent …"))
-
-        def done(result):
-            self.status_lbl.set_label(("✗ " if isinstance(result, Exception) else "") + str(result))
-            self._load_torrents()
-        _bg(lambda: C.torrent_action(action, str(tid)), done)
-
-    def _torrent_add(self):
-        uri = self.torrent_uri.get_text().strip()
-        if not uri:
-            return
-        self.torrent_uri.set_text("")
-        self.status_lbl.set_label(_t("Legger til torrent …"))
-
-        def done(result):
-            self.status_lbl.set_label(("✗ " if isinstance(result, Exception) else "") + str(result))
-            self._load_torrents()
-        _bg(lambda: C.torrent_action("add", uri), done)
 
     def _show_journal(self):
         self._run_ctl(lambda pw: self._popup_log(C.journal_errors(40, pw)), refresh_after=False)

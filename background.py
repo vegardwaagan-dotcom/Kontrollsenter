@@ -50,6 +50,7 @@ KINDS = [
     ("weekly", "Ukesrapport", "Søndag kveld: spilletid per person, mest spilte spill og strøm denne uka.", ["weekly"]),
     ("pcplus", "PC-lege, strømbudsjett og krasjhjelp", "Ukas rapport fra AI-PC-legen, strømbudsjettet og tilbud om "
      "AI-hjelp etter et krasj.", ["ai_doctor", "crash_ai", "budget"]),
+    ("torrent", "Torrent ferdig", "Når en nedlasting på NAS-en er ferdig (krever NAS-styring).", ["torrent*"]),
     ("cleanup", "Månedlig opprydding", "Rapport når Kontrollsenter har ryddet trygge ting (cache, miniatyrbilder).",
      ["cleanup"]),
     ("bg", "«Kjører i bakgrunnen»", "Beskjed første gang vinduet lukkes og programmet fortsetter i bakgrunnen.",
@@ -547,6 +548,45 @@ class Background:
         import threading
         threading.Thread(target=work, daemon=True).start()
 
+    def _torrent_check(self):
+        """Hvert 5. minutt: varsle når en torrent på NAS-en er ferdig (bare med NAS-styring slått på)."""
+        if time.time() - getattr(self, "_tor_t", 0) < 300 or getattr(self, "_tor_busy", False):
+            return
+        self._tor_t = time.time()
+        try:
+            import funksjoner
+            import nasctl
+            if not funksjoner.on("nas_styring") or not nasctl.cfg().get("setup"):
+                return
+        except Exception:  # noqa: BLE001
+            return
+        self._tor_busy = True
+
+        def work():
+            path = os.path.expanduser("~/.cache/systemmonitor/torrent-ferdig.json")
+            try:
+                import nastorrent
+                d = nastorrent.listing()
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        seen = set(json.load(f))
+                    first = False
+                except (OSError, ValueError):
+                    seen, first = set(), True
+                new = nastorrent.finished_names(d, seen)
+                import atomic_io
+                atomic_io.write_json(path, sorted(seen))
+                if not first:                          # første gang: bare husk det som allerede er ferdig
+                    for name in new[:5]:
+                        GLib.idle_add(lambda n=name: self.notify(
+                            "torrent" + n[:40], "Torrent ferdig", n + " er lastet ned til NAS-en.") and False)
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                self._tor_busy = False
+        import threading
+        threading.Thread(target=work, daemon=True, name="torrent-sjekk").start()
+
     def _tick(self):
         c = self.cfg
         try:
@@ -556,6 +596,7 @@ class Background:
             pass
         self._watch_extra()
         self._smart_check()
+        self._torrent_check()
         if time.time() - getattr(self, "_dlss5_t", 0) > 6 * 3600:      # nye spill med DLSS 5 (NVIDIA-lista)
             self._dlss5_t = time.time()
             try:

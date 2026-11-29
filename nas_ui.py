@@ -99,6 +99,11 @@ class NasPage(TabbedPage):
         import nasctl_ui
         self.ctl_panel = nasctl_ui.NasCtlPanel()
         self.box.append(self.ctl_panel)
+        self.tab("torrent", "Torrent")
+        import nastorrent_ui
+        self.torrent_panel = nastorrent_ui.TorrentPanel()
+        self.torrent_panel.open_nas = self.open_at
+        self.box.append(self.torrent_panel)
         self.tab("utenfor", "Utenfor hjemmet")
         self._gate_card()
         self._remote_card()
@@ -109,12 +114,27 @@ class NasPage(TabbedPage):
         self._loaded = False
 
     def set_control_enabled(self, enabled):
-        child = self.stack.get_child_by_name("styring")
-        if child is None:
+        for name in ("styring", "torrent"):
+            child = self.stack.get_child_by_name(name)
+            if child is None:
+                continue
+            if not enabled and self.stack.get_visible_child_name() == name:
+                self.show_tab("filer")
+            child.set_child_visible(bool(enabled))
+
+    def open_at(self, share, path):
+        """Vis en mappe i fanen Filer (brukes av Torrent: «Åpne mappa»)."""
+        self.share = share
+        self.show_tab("filer")
+        if not self._loaded:                       # delingene er ikke hentet ennå: gå dit når de er klare
+            self._pending_path = path or ""
+            self._first()
             return
-        if not enabled and self.stack.get_visible_child_name() == "styring":
-            self.show_tab("filer")
-        child.set_child_visible(bool(enabled))
+        if share in getattr(self, "_shares", []):
+            self._quiet = True
+            self.share_dd.set_selected(self._shares.index(share))
+            self._quiet = False
+        self._go(path or "")
 
     # ---------------------------------------------------------------- filbehandleren
     def _browser(self):
@@ -195,7 +215,8 @@ class NasPage(TabbedPage):
             self.share_dd.set_selected(self._shares.index(self.share))
         self._quiet = False
         if where:
-            self._go("")
+            self._go(getattr(self, "_pending_path", None) or "")
+        self._pending_path = None
 
     def _use_here(self, *_):
         import lanupdate

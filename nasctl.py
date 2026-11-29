@@ -488,135 +488,22 @@ def status():
     return data
 
 
-_TORRENT_RPC_PY = r'''import base64, json, os, sys, urllib.error, urllib.request
-action, value = sys.argv[1], sys.argv[2]
-paths = ["/etc/transmission-daemon/settings.json", os.path.expanduser("~/.config/transmission-daemon/settings.json"), "/var/lib/transmission-daemon/.config/transmission-daemon/settings.json"]
-settings = {}
-for path in paths:
-    try:
-        with open(path, encoding="utf-8") as f: settings = json.load(f)
-        break
-    except (OSError, ValueError): pass
-port = int(settings.get("rpc-port", 9091))
-url = "http://127.0.0.1:%d/transmission/rpc" % port
-headers = {"Content-Type": "application/json"}
-user, password = settings.get("rpc-username", ""), settings.get("rpc-password", "")
-if settings.get("rpc-authentication-required") and user:
-    token = base64.b64encode((user + ":" + password).encode()).decode()
-    headers["Authorization"] = "Basic " + token
-def rpc(method, args=None):
-    data = json.dumps({"method": method, "arguments": args or {}}).encode()
-    req = urllib.request.Request(url, data=data, headers=headers)
-    try: resp = urllib.request.urlopen(req, timeout=12)
-    except urllib.error.HTTPError as e:
-        if e.code != 409: raise RuntimeError("Transmission RPC svarte HTTP %s" % e.code)
-        headers["X-Transmission-Session-Id"] = e.headers.get("X-Transmission-Session-Id", "")
-        req = urllib.request.Request(url, data=data, headers=headers)
-        resp = urllib.request.urlopen(req, timeout=12)
-    result = json.load(resp)
-    if result.get("result") != "success": raise RuntimeError(result.get("result", "ukjent Transmission-feil"))
-    return result.get("arguments", {})
-if action == "list":
-    a = rpc("torrent-get", {"fields": ["id", "name", "status", "percentDone", "rateDownload", "rateUpload", "totalSize", "eta", "errorString"]})
-    session = rpc("session-get")
-    current = session.get("download-dir", "")
-    dirs = [current] if current else []
-    roots = set()
-    try:
-        for line in open("/proc/mounts", encoding="utf-8"):
-            cols = line.split()
-            if len(cols) < 3: continue
-            mount = cols[1].replace("\\040", " ")
-            if cols[2] in ("ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "ntfs", "ntfs3") and mount.startswith(("/srv/", "/mnt/", "/media/")):
-                roots.add(mount)
-    except OSError: pass
-    try:
-        in_share = False
-        for line in open("/etc/samba/smb.conf", encoding="utf-8", errors="replace"):
-            stripped = line.strip()
-            if stripped.startswith("[") and stripped.endswith("]"): in_share = stripped.lower() != "[global]"
-            if in_share and stripped.lower().startswith("path") and "=" in stripped:
-                roots.add(stripped.split("=", 1)[1].strip())
-    except OSError: pass
-    for root in sorted(roots):
-        if os.path.isdir(root):
-            dirs.append(root)
-            try:
-                for entry in os.scandir(root):
-                    if entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."):
-                        dirs.append(entry.path)
-                        try:
-                            for sub in os.scandir(entry.path):
-                                if sub.is_dir(follow_symlinks=False) and not sub.name.startswith("."):
-                                    dirs.append(sub.path)
-                                    if len(dirs) >= 200: break
-                        except OSError: pass
-                    if len(dirs) >= 200: break
-            except OSError: pass
-        if len(dirs) >= 200: break
-    dirs = sorted(set(os.path.abspath(x) for x in dirs if x and os.path.isdir(x)), key=lambda x: (x != current, x.lower()))[:200]
-    print(json.dumps({"torrents": a.get("torrents", []), "download_dir": current, "destinations": dirs}))
-elif action == "add":
-    a = rpc("torrent-add", {"filename": value})
-    item = a.get("torrent-added") or a.get("torrent-duplicate") or {}
-    if not item: raise RuntimeError("Transmission la ikke til torrenten")
-    print(json.dumps({"name": item.get("name", ""), "duplicate": "torrent-duplicate" in a}))
-elif action == "set_dir":
-    path = os.path.abspath(value)
-    if not os.path.isabs(value) or not os.path.isdir(path): raise ValueError("nedlastingsmappen finnes ikke på NAS-en")
-    rpc("session-set", {"download-dir": path})
-    print(json.dumps({"download_dir": path}))
-elif action in ("start", "stop", "remove"):
-    tid = int(value)
-    if tid < 1: raise ValueError("ugyldig torrent-ID")
-    if action == "remove": rpc("torrent-remove", {"ids": [tid], "delete-local-data": False})
-    else: rpc("torrent-%s" % ("start" if action == "start" else "stop"), {"ids": [tid]})
-    print(json.dumps({"ok": True}))
-else: raise ValueError("ukjent torrent-handling")
-'''
-
-
 def torrents():
-    r = _run("python3 -c " + shlex.quote(_TORRENT_RPC_PY) + " list ''", timeout=30)
-    if r.returncode != 0:
-        msg = (r.stderr or r.stdout).strip()
-        if "Connection refused" in msg or "URLError" in msg:
-            raise RuntimeError("Transmission svarer ikke på NAS-en (kontroller at transmission-daemon kjører)")
-        raise RuntimeError(msg[-500:] or "klarte ikke hente torrentlisten")
-    try:
-        return json.loads(r.stdout)
-    except ValueError as e:
-        raise RuntimeError("ugyldig svar fra Transmission på NAS-en") from e
+    """Torrentlisten (se nastorrent)."""
+    import nastorrent
+    return nastorrent.listing()
 
 
 def torrent_action(action, value=""):
-    if action not in ("add", "start", "stop", "remove", "set_dir"):
-        raise ValueError("ukjent torrent-handling")
-    value = str(value or "").strip()
+    """Eldre grensesnitt: add/start/stop/remove/set_dir."""
+    import nastorrent
     if action == "add":
-        if len(value) > 2048 or not value.lower().startswith(("magnet:?", "http://", "https://")):
-            raise ValueError("lim inn en magnetlenke eller en http/https-lenke til en torrent")
-    elif action == "set_dir":
-        if len(value) > 1024 or not value.startswith("/") or "\x00" in value:
-            raise ValueError("skriv inn en absolutt mappebane på NAS-en")
-    elif not value.isdigit() or not 1 <= int(value) <= 2**31 - 1:
-        raise ValueError("ugyldig torrent-ID")
-    cmd = "python3 -c " + shlex.quote(_TORRENT_RPC_PY) + " " + shlex.quote(action) + " " + shlex.quote(value)
-    r = _run(cmd, timeout=30)
-    if r.returncode != 0:
-        raise RuntimeError((r.stderr or r.stdout).strip()[-500:] or "Transmission-handlingen feilet")
-    try:
-        result = json.loads(r.stdout)
-    except ValueError as e:
-        raise RuntimeError("ugyldig svar fra Transmission på NAS-en") from e
-    if action == "add":
-        return ("Torrenten finnes allerede: " if result.get("duplicate") else "Torrent lagt til: ") + result.get("name", "")
+        return nastorrent.add(value)
     if action == "set_dir":
-        return "Nedlastingsmappe for nye torrenter er satt til " + result.get("download_dir", "")
-    return {"start": "Torrent startet ✓", "stop": "Torrent satt på pause ✓",
-            "remove": "Torrent fjernet fra listen. Nedlastede filer er beholdt ✓"}[action]
-
-
+        return nastorrent.set_session(**{"download-dir": value})
+    if action in ("start", "stop", "remove"):
+        return nastorrent.act(action, [value])
+    raise ValueError("ukjent torrent-handling")
 
 
 # ------------------------------------------------------------------ Handlinger

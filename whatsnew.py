@@ -13,6 +13,16 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.12", "Torrent på NAS-en virker igjen – og kan mye mer", [
+            "Rettet: torrentlisten ga «HTTP 401» – Kontrollsenter kobler nå til Transmission med eget passord",
+            "Ny fane «Torrent» på NAS-siden: fremdrift, fart, tid igjen, delingsforhold og kilder for hver nedlasting",
+            "Legg til med magnetlenke, lenke eller .torrent-fil (velg fil eller dra den inn) – velg mappe og start på pause",
+            "Start/pause alle, 🐢 skilpaddefart, start forbi køen, kontroller filene, spør trackerne på nytt, "
+            "flytt i køen, velg filer, flytt til annen mappe, og fjern med eller uten filene",
+            "Fartsgrenser, slutt å dele ved forhold, antall samtidige nedlastinger og standardmappe",
+            "«Åpne mappa» viser nedlastingen i NAS-disken, og PC-en varsler når en torrent er ferdig",
+            "Mobilappen har det samme under NAS-styring › Torrent (også opplasting av .torrent-filer fra telefonen)",
+        ]),
     ("1.0.11", "Kontrollsenter har fått egen mappe på NAS-en", [
             "Alt som hører til Kontrollsenter ligger nå i \\\\nas.local\\Felles\\Programmer\\kontrollpanel: "
             "oppdateringer, installasjonsfiler for Linux og Windows, Android-appen, chat, familie, PC-er og lagrede spill",
