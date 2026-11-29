@@ -951,15 +951,15 @@ class MonitorWindow(Adw.ApplicationWindow):
             return True
         return False
 
-    def _rgb_when_ready(self, tries=[0]):
+    def _rgb_when_ready(self):
         """Ved oppstart: vent (høyst ~2 min) til OpenRGB-tjenesten svarer før fargene sendes."""
         import socket
-        tries[0] += 1
+        self._rgb_tries = getattr(self, "_rgb_tries", 0) + 1
         try:
             with socket.create_connection(("127.0.0.1", 6742), timeout=0.5):
                 pass
         except OSError:
-            if tries[0] < 24 and not IS_WIN:
+            if self._rgb_tries < 24 and not IS_WIN:
                 return True                              # prøv igjen om 5 s
         GLib.timeout_add_seconds(2, lambda: (self.rgb_restore("oppstart"), False)[1])
         return False

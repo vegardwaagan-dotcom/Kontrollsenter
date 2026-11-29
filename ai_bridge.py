@@ -423,11 +423,19 @@ def run(win, cmd, args):
             timemachine.snapshot(why=f"før AI endret {os.path.basename(p)}", force=True)
         except Exception:  # noqa: BLE001
             pass
-        with open(p + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(d, f, indent=1, ensure_ascii=False)
-        os.replace(p + ".tmp", p)
+        import atomic_io
+        atomic_io.write_json(p, d, indent=1, ensure_ascii=False)
         return f"✓ {os.path.basename(p)}: {args[1]} = {cur[keys[-1]]!r} (var {old!r}). Noen innstillinger trer i " \
                "kraft når siden åpnes på nytt eller Kontrollsenter startes på nytt."
+    if cmd == "nas":
+        import lanupdate
+        if not args:
+            return {"sti": lanupdate.location(), "standard": lanupdate.DEFAULT, "tilgjengelig": lanupdate.on_lan()}
+        raw = " ".join(args).strip()
+        val = None if raw.lower() in ("standard", "default", "reset") else raw
+        norm = lanupdate.normalize_location(val)
+        _need_ok(win, f"Endre NAS-sti til {norm or lanupdate.DEFAULT}")
+        return "✓ NAS-sti satt til: " + lanupdate.set_location(val)
     if cmd == "diagnose":
         import assistant
         return _short(_main(lambda: assistant.why_slow(win), 60))

@@ -239,7 +239,9 @@ def hypr_follow(win, title=None, **kw):
         return
     from gi.repository import GLib
 
-    def go(tries=[0]):
+    def go(tries=None):
+        if tries is None:
+            tries = [0]
         t = title or win.get_title() or ""
         tries[0] += 1
         if hypr_window(t, **kw) or tries[0] > 12:
@@ -482,8 +484,7 @@ def hypr_conf_text(lua=None):
              f"{c} Fjernes med Innstillinger › Generelt › Skrivebord › «Fjern det Kontrollsenter har lagt inn».", ""]
     if auto:
         lines.append(f"{c} oppstart ved innlogging (Hyprland kjører ikke ~/.config/autostart selv)")
-        lines += ([f'hl.on("hyprland.start", function()', f"  hl.exec_cmd({lua_str(auto)})", "end)"] if lua else
-                  [f"exec-once = {auto}"])
+        lines += ['hl.on("hyprland.start", function()', f"  hl.exec_cmd({lua_str(auto)})", "end)"] if lua else [f"exec-once = {auto}"]
         lines.append("")
     if keys:
         lines.append(f"{c} hurtigtaster")

@@ -90,11 +90,8 @@ def _load():
 
 
 def _save(d):
-    os.makedirs(DATA, exist_ok=True)
-    tmp = FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False)
-    os.replace(tmp, FILE)
+    import atomic_io
+    atomic_io.write_json(FILE, d, ensure_ascii=False)
 
 
 def visible_servers():

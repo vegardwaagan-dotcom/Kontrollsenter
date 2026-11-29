@@ -1,6 +1,6 @@
 """NAS-disken i Kontrollsenter: bla i mappene, åpne, last ned, last opp, lag mapper, gi nytt navn og slett.
 
-Linux: smbclient (samme som oppdateringene). Windows: nettverksstien \\\\vert\\deling. Den åpne delingen (Public)
+Linux: smbclient (samme som oppdateringene). Windows: nettverksstien \\\\vert\\deling. Den åpne delingen (Felles)
 virker uten innlogging; de private (f.eks. ens egen) trenger brukernavn og passord – lagres i systemets nøkkelring
 (Linux: Secret Service / KWallet via libsecret), aldri i klartekst.
 
@@ -22,14 +22,21 @@ BAD = re.compile(r'["\\\x00-\x1f;|<>*?]')
 _SHARES = {"t": 0, "v": None}
 
 
+def local_root():
+    import lanupdate
+    return lanupdate.location() if lanupdate.is_local_path() else None
+
+
 def host():
     import lanupdate
-    return lanupdate._split()[0]
+    return "" if lanupdate.is_local_path() else lanupdate._split()[0]
 
 
 def default_share():
     import lanupdate
-    return lanupdate._split()[1].strip("/").split("/")[-1] or "Public"
+    if lanupdate.is_local_path():
+        return os.path.basename(lanupdate.location().rstrip("/\\")) or "NAS"
+    return lanupdate._split()[1].strip("/").split("/")[-1] or "Felles"
 
 
 def _clean(path):
@@ -55,8 +62,23 @@ def _share(share):
     return s
 
 
+def use_as_location(share, path):
+    """Gjør mappa share/path til Kontrollsenter-mappa (oppdateringer, installasjonsfiler, chat, familie …)."""
+    import lanupdate
+    share, path = _share(share), _clean(path)
+    root = local_root()
+    if root:
+        loc = os.path.join(root, *path.split("/")) if path else root
+    else:
+        loc = f"//{host()}/{share}" + (f"/{path}" if path else "")
+    return "Kontrollsenter bruker nå " + lanupdate.set_location(loc) + " ✓"
+
+
 # ------------------------------------------------------------------ nås den?
 def reachable(timeout=2.0):
+    root = local_root()
+    if root:
+        return os.path.isdir(root)
     try:
         with socket.create_connection((host(), 445), timeout=timeout):
             return True
@@ -65,9 +87,11 @@ def reachable(timeout=2.0):
 
 
 def where():
-    """«hjemme», «tailscale» (utenfor hjemmet) eller None (ikke tilgjengelig)."""
+    """«hjemme», «tailscale» (utenfor hjemmet), «lokal» eller None (ikke tilgjengelig)."""
     if not reachable():
         return None
+    if local_root():
+        return "lokal"
     try:
         import lanupdate
         return "hjemme" if lanupdate.on_lan() else "tailscale"
@@ -177,9 +201,21 @@ MON = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Ju
                                   1)}
 
 
+def _fs_base(share, path=""):
+    """Lokal mappe eller Windows UNC-sti når det brukes, ellers None (Linux SMB)."""
+    root = local_root()
+    if root:
+        return os.path.join(root, *path.split("/")) if path else root
+    if IS_WIN:
+        return "\\\\" + host() + "\\" + share + ("\\" + path.replace("/", "\\") if path else "")
+    return None
+
+
 # ------------------------------------------------------------------ det appen bruker
 def shares():
     """De delte mappene på NAS-en: [{"name", "open"}] (open = uten innlogging)."""
+    if local_root():
+        return [{"name": default_share(), "open": True}]
     if _SHARES["v"] is not None and time.time() - _SHARES["t"] < 300:
         return _SHARES["v"]
     out = []
@@ -205,8 +241,8 @@ def list_dir(share, path):
     """[{"name", "dir", "size", "t"}] – mapper først, så filer, alfabetisk. Skjulte filer (.navn) tas ikke med."""
     share, path = _share(share), _clean(path)
     items = []
-    if IS_WIN:
-        base = "\\\\" + host() + "\\" + share + ("\\" + path.replace("/", "\\") if path else "")
+    base = _fs_base(share, path)
+    if base is not None:
         try:
             for e in os.scandir(base):
                 if e.name.startswith("."):
@@ -246,8 +282,9 @@ def fetch(share, path, dest=None):
         d = os.path.join(CACHE, share, folder)
         os.makedirs(d, exist_ok=True)
         dest = os.path.join(d, name)
-    if IS_WIN:
-        shutil.copy2("\\\\" + host() + "\\" + share + "\\" + path.replace("/", "\\"), dest)
+    base = _fs_base(share, path)
+    if base is not None:
+        shutil.copy2(base, dest)
     else:
         _smb(share, (f"cd {_q(folder)}; " if folder else "") + f'get "{name}" "{dest}"', 3600)
     return dest
@@ -256,9 +293,9 @@ def fetch(share, path, dest=None):
 def upload(local, share, folder, name=None):
     share, folder = _share(share), _clean(folder)
     name = _name(name or os.path.basename(local))
-    if IS_WIN:
-        shutil.copy2(local, "\\\\" + host() + "\\" + share + ("\\" + folder.replace("/", "\\") if folder else "")
-                     + "\\" + name)
+    base = _fs_base(share, folder)
+    if base is not None:
+        shutil.copy2(local, os.path.join(base, name))
     else:
         _smb(share, (f"cd {_q(folder)}; " if folder else "") + f'put "{local}" "{name}"', 3600)
     return f"{name} er lastet opp ✓"
@@ -266,8 +303,9 @@ def upload(local, share, folder, name=None):
 
 def mkdir(share, folder, name):
     share, folder, name = _share(share), _clean(folder), _name(name)
-    if IS_WIN:
-        os.mkdir("\\\\" + host() + "\\" + share + ("\\" + folder.replace("/", "\\") if folder else "") + "\\" + name)
+    base = _fs_base(share, folder)
+    if base is not None:
+        os.mkdir(os.path.join(base, name))
     else:
         _smb(share, (f"cd {_q(folder)}; " if folder else "") + f'mkdir "{name}"', 60)
     return f"Mappa «{name}» er laget ✓"
@@ -278,9 +316,9 @@ def rename(share, path, new):
     folder, _sep, old = path.rpartition("/")
     if not old:
         raise ValueError("ingen fil valgt")
-    if IS_WIN:
-        base = "\\\\" + host() + "\\" + share + ("\\" + folder.replace("/", "\\") if folder else "")
-        os.rename(base + "\\" + old, base + "\\" + new)
+    base = _fs_base(share, folder)
+    if base is not None:
+        os.rename(os.path.join(base, old), os.path.join(base, new))
     else:
         _smb(share, (f"cd {_q(folder)}; " if folder else "") + f'rename "{old}" "{new}"', 60)
     return f"Nytt navn: {new} ✓"
@@ -291,9 +329,9 @@ def delete(share, path, is_dir=False):
     folder, _sep, name = path.rpartition("/")
     if not name:
         raise ValueError("ingen fil valgt")
-    if IS_WIN:
-        full = "\\\\" + host() + "\\" + share + "\\" + path.replace("/", "\\")
-        shutil.rmtree(full) if is_dir else os.remove(full)
+    base = _fs_base(share, path)
+    if base is not None:
+        shutil.rmtree(base) if is_dir else os.remove(base)
     else:
         _smb(share, (f"cd {_q(folder)}; " if folder else "") + (f'deltree "{name}"' if is_dir else f'del "{name}"'),
              600)

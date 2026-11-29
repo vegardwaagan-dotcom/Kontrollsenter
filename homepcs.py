@@ -1,5 +1,5 @@
 """PC-er hjemme: hver PC med Kontrollsenter legger en liten statusfil på NAS-en hvert 5. minutt
-(\\\\192.168.1.3\\Public\\Kontrollsenter\\PC-er\\<navn>.json), og alle PC-ene vises her.
+(\\\\nas.local\\Felles\\Programmer\\kontrollpanel\\PC-er\\<navn>.json), og alle PC-ene vises her.
 
 Bare navn, system, versjon, temperaturer, last, strøm, oppetid og spill som kjører – ingen filer eller passord.
 """
@@ -506,7 +506,7 @@ class HomePage(Gtk.ScrolledWindow):
         import ui
         if pcs is None:
             self.flow.append(ui.empty("ks-home-symbolic", "Ikke på hjemmenettet",
-                                      "NAS-en (192.168.1.3) svarer ikke. PC-ene vises når du er hjemme."))
+                                      "NAS-en svarer ikke. PC-ene vises når du er hjemme."))
             return False
         if not pcs:
             self.flow.append(ui.empty("ks-home-symbolic", "Ingen PC-er ennå",

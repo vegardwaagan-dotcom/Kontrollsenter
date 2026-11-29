@@ -600,20 +600,21 @@ def action(win, kind, a, notify):
         import json
         import dagbok as D
         sub = kind[7:]
+        req = lambda k: str(a.get(k) if a.get(k) is not None else "")  # noqa: E731
         if sub == "open":
-            return True, json.dumps({"tok": D.unlock(str(a.get("id")), str(a.get("pin")))})
+            return True, json.dumps({"tok": D.unlock(req("id"), req("pin"))})
         if sub == "create":
-            return True, json.dumps({"tok": D.create(str(a.get("name")), str(a.get("pin")))})
+            return True, json.dumps({"tok": D.create(req("name"), req("pin"))})
         if sub == "list":
-            return True, json.dumps(D.entries(str(a.get("tok"))), ensure_ascii=False)
+            return True, json.dumps(D.entries(req("tok")), ensure_ascii=False)
         if sub == "write":
-            return True, D.write(str(a.get("tok")), a.get("text"), str(a.get("mood") or ""))
+            return True, D.write(req("tok"), a.get("text"), req("mood"))
         if sub == "delete":
-            return True, D.delete_entry(str(a.get("tok")), str(a.get("eid")))
+            return True, D.delete_entry(req("tok"), req("eid"))
         if sub == "pin":
-            return True, D.change_pin(str(a.get("tok")), str(a.get("pin")))
+            return True, D.change_pin(req("tok"), req("pin"))
         if sub == "lock":
-            D.lock(str(a.get("tok")))
+            D.lock(req("tok"))
             return True, "Låst"
         raise ValueError("ukjent dagbok-handling")
     if kind == "aidelete":

@@ -13,6 +13,15 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.11", "Kontrollsenter har fått egen mappe på NAS-en", [
+            "Alt som hører til Kontrollsenter ligger nå i \\\\nas.local\\Felles\\Programmer\\kontrollpanel: "
+            "oppdateringer, installasjonsfiler for Linux og Windows, Android-appen, chat, familie, PC-er og lagrede spill",
+            "Velg plassering selv: bla til mappa i NAS-disken og trykk «Bruk denne mappa for Kontrollsenter» – "
+            "eller skriv stien under ⚙️ (også i mobilappen)",
+            "PC-er som brukte den gamle mappa (Public\\Kontrollsenter) flyttes over av seg selv",
+            "Ny NAS-styring for Debian 12 (Beta, slås på under Funksjoner): diskhelse, tjenester, Samba-brukere og "
+            "-delinger, oppdateringer, omstart og logger",
+        ]),
     ("1.0.10", "Hjemmeport – NAS-en uten at noen PC står på", [
             "Ny «Hjemmeport» (NAS-disken): gjør en Raspberry Pi hjemme til porten inn til NAS-en – Kontrollsenter "
             "setter den opp over SSH (passordet én gang), installerer Tailscale, deler hjemmenettet og slår på "

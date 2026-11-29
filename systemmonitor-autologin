@@ -41,7 +41,9 @@ case "$cmd" in
         dir=/etc/lightdm/lightdm.conf.d; mkdir -p "$dir"
         printf '# Engangs automatisk innlogging fra Kontrollsenter\n[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$U" > "$dir/$NAME" ;;
       gdm)
-        f=$(gdm_conf); [ -f "$f.kontrollsenter-bak" ] || cp -p "$f" "$f.kontrollsenter-bak" 2>/dev/null || : > "$f.kontrollsenter-bak"
+        f=$(gdm_conf); mkdir -p "$(dirname "$f")"
+        [ -f "$f.kontrollsenter-bak" ] || cp -p "$f" "$f.kontrollsenter-bak" 2>/dev/null || : > "$f.kontrollsenter-bak"
+        [ -s "$f" ] && [ -n "$(tail -c1 "$f" 2>/dev/null)" ] && printf '\n' >> "$f"
         grep -q '^\[daemon\]' "$f" 2>/dev/null || printf '[daemon]\n' >> "$f"
         awk -v u="$U" '
           /^[[:space:]]*AutomaticLogin(Enable)?[[:space:]]*=/ { next }

@@ -1,12 +1,12 @@
 """Oppdatering fra hjemmenettet (NAS-deling over SMB).
 
-Når PC-en er på samme lokale nett som NAS-en, sjekkes \\\\192.168.1.3\\Public\\Kontrollsenter for en nyere
-versjon. Mappen inneholder:
+Når PC-en er på samme lokale nett som NAS-en, sjekkes \\\\nas.local\\Felles\\Programmer\\kontrollpanel for en
+nyere versjon (mappa kan velges i Verktøy › NAS-disken). Mappen inneholder:
     VERSION                 – versjonsnummeret, f.eks. 0.2
     Kontrollsenter.tar.gz   – installasjonspakken (samme som på skrivebordet)
     SHA256SUMS              – sjekksum for pakken (kontrolleres før noe byttes ut)
 
-Leses og skrives med smbclient som gjest (Public-delingen krever ikke passord).
+Leses og skrives med smbclient som gjest (Felles-delingen krever ikke passord).
 """
 import hashlib
 import json
@@ -23,15 +23,109 @@ from pathlib import Path
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CFG = Path.home() / ".config/systemmonitor/oppdatering.json"
-DEFAULT = "//192.168.1.3/Public/Kontrollsenter"
+DEFAULT = "//nas.local/Felles/Programmer/kontrollpanel"
+DEFAULT_IP = "//192.168.1.3/Felles/Programmer/kontrollpanel"     # når nas.local (mDNS) ikke kan slås opp
 PKG = "Kontrollsenter.tar.gz"
 BACKUP = Path.home() / ".cache/systemmonitor/forrige-versjon.tar.gz"
 
 
-# NAS-en kan nås både med IP og navn. Windows lagrer påloggingen per navn, så på Windows virker ofte bare
-# \\PERSONALCLOUD (IP-adressen gir «Brukernavnet eller passordet er feil»).
-ALTERNATIVES = ["//192.168.1.3/Public/Kontrollsenter", "//PERSONALCLOUD/Public/Kontrollsenter"]
+# Windows prøver disse i rekkefølge. De gamle stiene (Public/Kontrollsenter og Felles/Programmer/Kontrollsenter)
+# er med til slutt, så en PC som ikke finner den nye mappa fortsatt får oppdateringen som flytter den.
+ALTERNATIVES = [DEFAULT, DEFAULT_IP, "//NAS/Felles/Programmer/kontrollpanel",
+                "//192.168.1.3/Public/Kontrollsenter", "//PERSONALCLOUD/Public/Kontrollsenter"]
+# Stier som tidligere versjoner lagret som standard – de byttes automatisk til den nye plasseringen.
+_OLD = re.compile(r"^//(192\.168\.1\.3|personalcloud|nas|nas\.local)/(public/kontrollsenter|felles/programmer/kontrollsenter)/?$",
+                  re.I)
 _WIN_PICK = []
+
+
+def normalize_location(loc):
+    """Godtar //vert/deling[/mappe], \\\\vert\\deling[\\mappe], smb://..., bare IP/vertsnavn, eller lokal sti.
+    Tom streng / None -> None (tilbakestill til standard). Kaster ValueError ved ugyldig sti."""
+    s = str(loc or "").strip()
+    if not s:
+        return None
+    if any(c in s for c in ("\x00", "\r", "\n")):
+        raise ValueError("ugyldig NAS-sti")
+    if s.startswith("~"):
+        s = os.path.expanduser(s)
+    if s.lower().startswith("smb://"):
+        s = "//" + s[6:]
+    if s.startswith("\\\\"):
+        s = "//" + s[2:].replace("\\", "/")
+    if (s.startswith("/") and not s.startswith("//")) or re.match(r"^[A-Za-z]:[/\\]", s):
+        if len(s) > 3:
+            s = s.rstrip("/\\")
+        return s
+    s = s.replace("\\", "/")
+    if "/" not in s:
+        if not re.fullmatch(r"[\w.-]{1,120}", s):
+            raise ValueError("ugyldig vertsnavn eller IP-adresse")
+        return f"//{s}/Felles/Programmer/kontrollpanel"
+    parts = [p for p in s.strip("/").split("/") if p]
+    if len(parts) < 2:
+        raise ValueError("angi både vert og delt mappe, f.eks. //nas.local/Felles/Programmer/kontrollpanel")
+    if not re.fullmatch(r"[\w.-]{1,120}", parts[0]) or not re.fullmatch(r"[\w .$-]{1,80}", parts[1]):
+        raise ValueError("ugyldig vertsnavn eller delingsnavn")
+    for p in parts[2:]:
+        if p in (".", "..") or any(c in p for c in '"\\;|<>*?'):
+            raise ValueError("ugyldig mappenavn i stien")
+    return "//" + "/".join(parts)
+
+
+_UNSET = object()
+
+
+def is_local_path(loc=_UNSET):
+    s = location() if loc is _UNSET else loc
+    return bool(s and ((s.startswith("/") and not s.startswith("//")) or re.match(r"^[A-Za-z]:[/\\]", s)))
+
+
+def set_location(loc=None):
+    """Lagre ny NAS-adresse/sti (eller None for standard) i oppdatering.json. Returnerer aktiv sti."""
+    import atomic_io
+    norm = normalize_location(loc)
+    try:
+        cfg = json.loads(CFG.read_text(encoding="utf-8"))
+        if not isinstance(cfg, dict):
+            cfg = {}
+    except (OSError, ValueError):
+        cfg = {}
+    if norm is None:
+        cfg.pop("lan", None)
+    else:
+        cfg["lan"] = norm
+    atomic_io.write_json(CFG, cfg, indent=1, ensure_ascii=False)
+    _WIN_PICK.clear()
+    try:
+        import nasfiles
+        nasfiles._SHARES.update(t=0, v=None)
+    except Exception:  # noqa: BLE001
+        pass
+    return location()
+
+
+_MDNS = {}
+
+
+def _mdns_ok():
+    """Kan nas.local slås opp (mDNS)? Sjekkes høyst hvert 10. minutt og venter maks 2 sekunder."""
+    if time.time() - _MDNS.get("t", 0) > 600:
+        import threading
+        res = []
+        t = threading.Thread(target=lambda: res.append(_resolves(_split(DEFAULT)[0])), daemon=True)
+        t.start()
+        t.join(2)
+        _MDNS.update(ok=bool(res and res[0]), t=time.time())
+    return _MDNS["ok"]
+
+
+def _resolves(name):
+    try:
+        socket.gethostbyname(name)
+        return True
+    except OSError:
+        return False
 
 
 def location():
@@ -39,8 +133,12 @@ def location():
         configured = json.loads(CFG.read_text()).get("lan")
     except (OSError, ValueError):
         configured = None
+    if configured and _OLD.match(str(configured).replace("\\", "/")):
+        configured = None                      # gammel standardsti -> den nye mappa
+    if configured and is_local_path(configured):
+        return configured
     if sys.platform != "win32":
-        return configured or DEFAULT
+        return configured or (DEFAULT if _mdns_ok() else DEFAULT_IP)
     if _WIN_PICK:
         return _WIN_PICK[0]
     for cand in ([configured] if configured else []) + [c for c in ALTERNATIVES if c != configured]:
@@ -56,7 +154,10 @@ def location():
 
 def _split(loc=None):
     """//vert/deling/mappe -> (vert, //vert/deling, mappe)"""
-    parts = (loc or location()).strip("/").split("/")
+    val = loc or location()
+    if is_local_path(val):
+        return "localhost", val, ""
+    parts = val.strip("/").split("/")
     host, share, folder = parts[0], parts[1], "/".join(parts[2:])
     return host, f"//{host}/{share}", folder
 
@@ -74,8 +175,14 @@ def newer(remote, local):
 
 
 def on_lan(timeout=1.0):
-    """True hvis NAS-en er på samme lokale nett (ikke via ruter/internett) og svarer på SMB."""
+    """True hvis NAS-en er på samme lokale nett (ikke via ruter/internett) og svarer på SMB, eller er lokal sti."""
+    if is_local_path():
+        return os.path.isdir(location())
     host = _split()[0]
+    try:
+        host = socket.gethostbyname(host)          # nas.local -> 192.168.1.3 («ip route» vil ha IP-adresse)
+    except OSError:
+        return False
     try:
         if sys.platform == "win32":
             raise OSError("ingen «ip» på Windows")
@@ -96,11 +203,9 @@ def _unc_root():
     return "\\\\" + share.strip("/").replace("/", "\\")          # \\vert\deling
 
 
-def _smb_windows(cmds):
-    """Samme smbclient-kommandoer (cd, get, put, mget, rename, del, mkdir, lcd) – på Windows via nettverkssti."""
-    import ntpath
-    _host, _share, folder = _split()
-    cwd = ntpath.join(_unc_root(), *folder.split("/")) if folder else _unc_root()
+def _fs_cmds(base_dir, cmds):
+    """Samme smbclient-kommandoer (cd, get, put, mget, rename, del, mkdir, lcd) mot lokal/Windows-sti."""
+    cwd = base_dir
     lcd = None
 
     def nf():
@@ -110,7 +215,7 @@ def _smb_windows(cmds):
         words = [a or b for a, b in args]
         cmd, rest = words[0].lower(), words[1:]
         if cmd == "cd":
-            cwd = ntpath.join(cwd, *re.split(r"[\\/]", rest[0]))
+            cwd = os.path.join(cwd, *[p for p in re.split(r"[\\/]", rest[0]) if p])
             if not os.path.isdir(cwd):
                 nf()
         elif cmd == "lcd":
@@ -118,7 +223,7 @@ def _smb_windows(cmds):
         elif cmd == "prompt":
             continue
         elif cmd == "get":
-            src = ntpath.join(cwd, rest[0])
+            src = os.path.join(cwd, rest[0])
             if not os.path.exists(src):
                 nf()
             shutil.copyfile(src, rest[1] if len(rest) > 1 else os.path.join(lcd or ".", rest[0]))
@@ -126,26 +231,39 @@ def _smb_windows(cmds):
             import fnmatch
             for name in os.listdir(cwd):
                 if fnmatch.fnmatch(name, rest[0]):
-                    shutil.copyfile(ntpath.join(cwd, name), os.path.join(lcd or ".", name))
+                    shutil.copyfile(os.path.join(cwd, name), os.path.join(lcd or ".", name))
         elif cmd == "put":
-            shutil.copyfile(rest[0], ntpath.join(cwd, rest[1] if len(rest) > 1 else os.path.basename(rest[0])))
+            shutil.copyfile(rest[0], os.path.join(cwd, rest[1] if len(rest) > 1 else os.path.basename(rest[0])))
         elif cmd == "rename":
-            if not os.path.exists(ntpath.join(cwd, rest[0])):
+            if not os.path.exists(os.path.join(cwd, rest[0])):
                 nf()
-            os.replace(ntpath.join(cwd, rest[0]), ntpath.join(cwd, rest[1]))
+            os.replace(os.path.join(cwd, rest[0]), os.path.join(cwd, rest[1]))
         elif cmd == "del":
-            if not os.path.exists(ntpath.join(cwd, rest[0])):
+            if not os.path.exists(os.path.join(cwd, rest[0])):
                 nf()
-            os.remove(ntpath.join(cwd, rest[0]))
+            os.remove(os.path.join(cwd, rest[0]))
         elif cmd == "mkdir":
-            os.makedirs(ntpath.join(cwd, *re.split(r"[\\/]", rest[0])), exist_ok=True)
+            os.makedirs(os.path.join(cwd, *[p for p in re.split(r"[\\/]", rest[0]) if p]), exist_ok=True)
         elif cmd == "ls":
             return "\n".join(os.listdir(cwd))
     return ""
 
 
+def _smb_windows(cmds):
+    import ntpath
+    _host, _share, folder = _split()
+    cwd = ntpath.join(_unc_root(), *folder.split("/")) if folder else _unc_root()
+    return _fs_cmds(cwd, cmds)
+
+
 def smb_mkdir(rel):
     """Lag en mappe på NAS-en (relativt til delingen, f.eks. «Kontrollsenter/PC-er»). Stille hvis den finnes."""
+    if is_local_path():
+        try:
+            os.makedirs(os.path.join(location(), *[p for p in rel.split("/") if p]), exist_ok=True)
+        except OSError:
+            pass
+        return
     _host, share, _folder = _split()
     if sys.platform == "win32":
         import ntpath
@@ -158,6 +276,11 @@ def smb_mkdir(rel):
 
 
 def _smb(cmds, timeout=120):
+    if is_local_path():
+        try:
+            return _fs_cmds(location(), cmds)
+        except OSError as e:
+            raise RuntimeError(str(e)) from e
     if sys.platform == "win32":
         try:
             return _smb_windows(cmds)
@@ -529,7 +652,7 @@ def publish(make_package, selftest=True):
             _smb(f'put "{tmp}/PILOT.json" PILOT.json', 30)
         except Exception:  # noqa: BLE001
             pass
-        # Windows-installasjonen ved siden av: \\NAS\Public\Kontrollsenter\Windows\Installer Kontrollsenter.cmd
+        # Windows-installasjonen ved siden av: \\NAS\Felles\Programmer\kontrollpanel\Windows\Installer Kontrollsenter.cmd
         win = Path(APP_DIR) / "pakke-windows"
         if win.is_dir():
             smb_mkdir(f"{folder}/Windows")
@@ -542,7 +665,7 @@ def publish(make_package, selftest=True):
             if setup.exists():
                 _smb(f'cd "Windows"; put "{setup}" "Kontrollsenter-Setup.exe"', 300)
                 _allow_exec("Windows/Kontrollsenter-Setup.exe")
-        # Android-appen (bygges med bygg-android.sh): \\NAS\Public\Kontrollsenter\Android\Kontrollsenter.apk
+        # Android-appen (bygges med bygg-android.sh): \\NAS\Felles\Programmer\kontrollpanel\Android\Kontrollsenter.apk
         apk = Path(APP_DIR) / "dist" / f"Kontrollsenter-{local_version()}.apk"
         if apk.exists():
             smb_mkdir(f"{folder}/Android")

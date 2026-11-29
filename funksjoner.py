@@ -46,6 +46,8 @@ FEATURES = [
      False),
     ("nettverk", "Nett og tilkobling", "Nettverk, Wi-Fi, Bluetooth og NAS-disken", ["nettverk", "wifi", "bluetooth", "nas"],
      False),
+    ("nas_styring", "NAS-styring (Debian 12) Beta",
+     "Styr NAS-en over SSH: lagring, tjenester, Samba-brukere og delingsrettigheter", [], False),
     ("programmer", "Programmer", "Installer og oppdater programmer", ["programmer"], False),
     ("verktoy", "Vedlikehold", "Opprydding, oppstart, sikkerhetskopi og verktøy", ["verktoy"], False),
     ("innstillinger", "Innstillinger", "Skjult kan den fortsatt åpnes fra ☰-menyen", ["innstillinger"], False),

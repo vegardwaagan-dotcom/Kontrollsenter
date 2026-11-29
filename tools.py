@@ -155,7 +155,7 @@ def system_info():
         if p and p[-1] == "disk" and not p[0].startswith("zram"):
             disks.append(" ".join(p[1:-1]))
     rows = [
-        ("System", f"{osr.get('PRETTY_NAME', '?')}" + (f" (rpm-ostree)" if OSTREE else "")),
+        ("System", f"{osr.get('PRETTY_NAME', '?')}" + (" (rpm-ostree)" if OSTREE else "")),
         ("Kjerne", platform.release()),
         ("Skrivebord", (desktop + (" · " + kde if kde else "")).strip()),
         ("Maskin", " ".join(x for x in (dmi("sys_vendor"), dmi("product_name")) if x and "System" not in x)
@@ -568,7 +568,7 @@ def make_package(dest_dir):
             d = dest / f.name
             if f.is_dir():
                 shutil.rmtree(d, ignore_errors=True)
-                shutil.copytree(f, d)
+                shutil.copytree(f, d, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             else:
                 shutil.copy2(f, d)
     if (pkg_src / "udev").is_dir():                     # udev-reglene følger programmet (veiviseren legger dem inn)
@@ -577,7 +577,7 @@ def make_package(dest_dir):
     if win_src.is_dir():
         wdst = dest / "Windows"
         shutil.rmtree(wdst, ignore_errors=True)
-        shutil.copytree(win_src, wdst)
+        shutil.copytree(win_src, wdst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     lst = CFG / "programmer.json"
     if lst.exists():
         shutil.copy2(lst, dest / "programmer.json")
@@ -2119,13 +2119,33 @@ class _Cards:
                               "installere på en annen PC – inkludert programlisten din.")
         i.append(self.pkg_status)
         import lanupdate
+        pub_row = Gtk.Box(spacing=8)
         pub = Gtk.Button(label="Legg denne versjonen på hjemmenettet (NAS)", halign=Gtk.Align.START)
         pub.connect("clicked", self._publish)
-        i.append(pub)
+        pub_row.append(pub)
+        nas_adr = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Endre NAS-adresse eller sti …",
+                             valign=Gtk.Align.CENTER)
+        nas_adr.add_css_class("flat")
+        nas_adr.add_css_class("circular")
+        nas_adr.connect("clicked", self._edit_nas)
+        pub_row.append(nas_adr)
+        i.append(pub_row)
         self.pub_status = dim(f"Andre PC-er på hjemmenettet sjekker {lanupdate.location()} og får varsel om "
                               "nyere versjon. Gjelder bare når PC-en er på det lokale nettet.")
         i.append(self.pub_status)
         self.box.append(c)
+
+    def _edit_nas(self, *_):
+        import nas_ui
+
+        def saved(loc, err):
+            if err:
+                self.pub_status.set_label("✗ " + err)
+                return
+            self.pub_status.set_label(
+                f"Andre PC-er på hjemmenettet sjekker {loc} og får varsel om nyere versjon. "
+                "Gjelder bare når PC-en er på det lokale nettet.")
+        nas_ui.edit_location_dialog(self.get_root(), saved)
 
     def _edit_source(self, *_):
         """GitHub-adressen ligger bak tannhjulet – dukker opp i et lite vindu."""

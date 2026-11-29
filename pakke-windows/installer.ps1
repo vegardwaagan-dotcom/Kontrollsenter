@@ -12,11 +12,12 @@ function Blue($t)  { Write-Host "`n== $t ==" -ForegroundColor Cyan }
 function Green($t) { Write-Host "✓ $t" -ForegroundColor Green }
 function Warn($t)  { Write-Host "! $t" -ForegroundColor Yellow }
 
-# NAS-adressen: samme som skriptet ble startet fra (f.eks. \\PERSONALCLOUD\…). Windows lagrer påloggingen per
-# navn, så IP-adressen kan gi «Brukernavnet eller passordet er feil» selv om navnet virker.
+# NAS-adressen: samme mappe som skriptet ble startet fra (f.eks. \\nas.local\Felles\Programmer\kontrollpanel),
+# ellers standardplasseringen med navn eller IP-adresse.
 $cands = @()
 if ($PSScriptRoot -like "\\*") { $cands += (Split-Path $PSScriptRoot -Parent) }
-$cands += @("\\PERSONALCLOUD\Public\Kontrollsenter", "\\192.168.1.3\Public\Kontrollsenter")
+$cands += @("\\nas.local\Felles\Programmer\kontrollpanel", "\\192.168.1.3\Felles\Programmer\kontrollpanel",
+            "\\192.168.1.3\Public\Kontrollsenter")
 $NAS = $cands[0]
 foreach ($c in $cands) { if (Test-Path "$c\Kontrollsenter.tar.gz" -ErrorAction SilentlyContinue) { $NAS = $c; break } }
 $SHARED = Join-Path $env:ProgramData "Kontrollsenter"          # lesbar for alle kontoer
@@ -213,7 +214,7 @@ try {
     if (Test-Path $cfgfile) {
         try { (Get-Content $cfgfile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $cfg[$_.Name] = $_.Value } } catch {}
     }
-    $cfg["lan"] = "//" + ($NAS -replace "\\", "/").TrimStart("/")      # \\PERSONALCLOUD\… -> //PERSONALCLOUD/…
+    $cfg["lan"] = "//" + ($NAS -replace "\\", "/").TrimStart("/")      # \\nas.local\… -> //nas.local/…
     [IO.File]::WriteAllText($cfgfile, ($cfg | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
     Green "NAS-adresse for oppdateringer: $NAS"
 

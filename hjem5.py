@@ -29,12 +29,10 @@ def cfg():
 
 
 def set_(**kw):
+    import atomic_io
     c = cfg()
     c.update(kw)
-    os.makedirs(os.path.dirname(CFG), exist_ok=True)
-    with open(CFG + ".tmp", "w") as f:
-        json.dump(c, f)
-    os.replace(CFG + ".tmp", CFG)
+    atomic_io.write_json(CFG, c)
     return c
 
 
@@ -42,32 +40,36 @@ def set_(**kw):
 def _nas_load(name, default):
     local = os.path.join(CACHE, name)
     d = None
+    tmp = None
     try:
         import lanupdate as L
         if L.on_lan():
             tmp = tempfile.mkdtemp()
             L._smb(f'cd "Familie"; get "{name}" "{tmp}/x.json"', 20)
-            d = json.load(open(f"{tmp}/x.json"))
+            with open(f"{tmp}/x.json", encoding="utf-8") as f:
+                d = json.load(f)
     except Exception:  # noqa: BLE001
         d = None
+    finally:
+        if tmp:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
     if d is None:
         try:
-            d = json.load(open(local))
+            with open(local, encoding="utf-8") as f:
+                d = json.load(f)
         except (OSError, ValueError):
             d = default
     else:
-        os.makedirs(CACHE, exist_ok=True)
-        with open(local, "w") as f:
-            json.dump(d, f)
+        import atomic_io
+        atomic_io.write_json(local, d)
     return d
 
 
 def _nas_save(name, d):
+    import atomic_io
     local = os.path.join(CACHE, name)
-    os.makedirs(CACHE, exist_ok=True)
-    with open(local + ".tmp", "w") as f:
-        json.dump(d, f)
-    os.replace(local + ".tmp", local)
+    atomic_io.write_json(local, d)
     try:
         import lanupdate as L
         if L.on_lan():

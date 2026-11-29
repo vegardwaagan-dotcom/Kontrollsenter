@@ -316,10 +316,8 @@ def log_tick():
             fs[slot] = fs.get(slot, 0) + 1
         cut = (now.date() - dt.timedelta(days=400)).isoformat()
         lg["home"] = {k: v for k, v in lg.get("home", {}).items() if k >= cut}
-        os.makedirs(os.path.dirname(LOG), exist_ok=True)
-        with open(LOG + ".tmp", "w") as f:
-            json.dump(lg, f)
-        os.replace(LOG + ".tmp", LOG)
+        import atomic_io
+        atomic_io.write_json(LOG, lg)
 
 
 def friends_usual(top=3):

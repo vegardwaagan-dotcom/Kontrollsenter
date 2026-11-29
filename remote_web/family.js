@@ -35,7 +35,7 @@ $("#spill").insertBefore(famGrid, $("#spill .grid"));
 // ---------- spill på telefonen (Sunshine + Moonlight) og RustDesk ----------
 const streamCard = h(`<div class="card accent" id="c-stream"><h2>Spill på telefonen</h2>
   <p class="dim small">Se og spill det som skjer på PC-en her på telefonen – også spillet som kjører nå. Sunshine på PC-en sender bildet, Moonlight-appen viser det.</p>
-  <div class="row between"><b id="st-state">Sjekker …</b><span class="row"><button id="st-start" class="soft">Start Sunshine</button><button id="st-restart" class="soft">↻ Start på nytt</button></span></div>
+  <div class="row between wrap"><b id="st-state">Sjekker …</b><span class="row wrap"><button id="st-start" class="soft">Start Sunshine</button><button id="st-restart" class="soft">↻ Start på nytt</button></span></div>
   <div class="row wrap"><button id="st-moon" class="primary">▶ Åpne Moonlight</button></div>
   <details><summary>Første gang: par telefonen</summary>
     <ol class="steps"><li>Åpne Moonlight. PC-en dukker opp av seg selv hjemme – borte: legg til Tailscale-adressen under.</li>

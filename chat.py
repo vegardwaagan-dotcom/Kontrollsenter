@@ -37,11 +37,8 @@ def _load(path, default):
 
 
 def _save(path, data):
-    os.makedirs(DATA, exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
-    os.replace(tmp, path)
+    import atomic_io
+    atomic_io.write_json(path, data, ensure_ascii=False)
 
 
 def on_message(fn):
@@ -503,31 +500,38 @@ def retry_outbox():
         q = _load(OUTBOX, [])
     if not q:
         return 0
-    left, sent = [], 0
+    done, sent = [], 0
+    now = time.time()
     for e in q:
-        if time.time() - e["t"] > 3 * 86400:
+        if now - e["t"] > 3 * 86400:
+            done.append(e)
             continue
         if e["kind"] == "srv":
             import chatsrv
             if chatsrv._post(e["to"], e["payload"]):
                 sent += 1
-                continue
-            if time.time() - e["t"] > 3 * 86400:
-                continue
-            left.append(e)
+                done.append(e)
             continue
         if e["kind"] == "venn":
             f = _friend(e.get("name")) or next((x for x in __import__("friends").cfg()["friends"]
                                                 if x.get("addr") == e["to"]), None)
             if f and _deliver("venn", f, e["payload"]):
                 sent += 1
+                done.append(e)
                 continue
         elif _deliver("hjem", e["to"], e["payload"]):
             sent += 1
+            done.append(e)
             continue
-        left.append(e)
-    with _LOCK:
-        _save(OUTBOX, left)
+    if done:
+        with _LOCK:
+            cur = _load(OUTBOX, [])
+            for item in done:
+                try:
+                    cur.remove(item)
+                except ValueError:
+                    pass
+            _save(OUTBOX, cur)
     return sent
 
 

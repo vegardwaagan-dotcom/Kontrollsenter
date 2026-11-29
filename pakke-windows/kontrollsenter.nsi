@@ -111,7 +111,7 @@ Section "Kontrollsenter (påkrevd)" SecMain
   FileWrite $0 "@echo off$\r$\nchcp 65001 >nul$\r$\necho Starter Kontrollsenter med feilsøking ... (lukk vinduet for å avslutte)$\r$\n"
   FileWrite $0 '"${PY}" -X utf8 "$INSTDIR\systemmonitor.py" > "%LOCALAPPDATA%\Kontrollsenter\oppstart.txt" 2>&1$\r$\n'
   FileWrite $0 'type "%LOCALAPPDATA%\Kontrollsenter\oppstart.txt"$\r$\n'
-  FileWrite $0 'for %%N in (PERSONALCLOUD 192.168.1.3) do (mkdir "\\%%N\Public\Kontrollsenter\Diagnose" 2>nul & copy /y "%LOCALAPPDATA%\Kontrollsenter\oppstart.txt" "\\%%N\Public\Kontrollsenter\Diagnose\%COMPUTERNAME%-oppstart.txt" >nul 2>&1 && (echo Lagt på NAS-en. & goto ferdig))$\r$\n'
+  FileWrite $0 'for %%N in (nas.local 192.168.1.3) do (mkdir "\\%%N\Felles\Programmer\kontrollpanel\Diagnose" 2>nul & copy /y "%LOCALAPPDATA%\Kontrollsenter\oppstart.txt" "\\%%N\Felles\Programmer\kontrollpanel\Diagnose\%COMPUTERNAME%-oppstart.txt" >nul 2>&1 && (echo Lagt på NAS-en. & goto ferdig))$\r$\n'
   FileWrite $0 ":ferdig$\r$\npause$\r$\n"
   FileClose $0
   CreateShortCut "$SMPROGRAMS\Kontrollsenter (feilsøking).lnk" "$LOCALAPPDATA\Kontrollsenter\Feilsøk Kontrollsenter.cmd" "" "$INSTDIR\icons\kontrollsenter.ico" 0

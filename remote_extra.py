@@ -346,7 +346,8 @@ class ShutdownTimer:
 def network():
     import netpage
     gw = netpage.gateway()
-    targets = [("Ruter", gw), ("NAS", "192.168.1.3"), ("Internett (Cloudflare)", "1.1.1.1"),
+    import lanupdate
+    targets = [("Ruter", gw), ("NAS", lanupdate._split()[0]), ("Internett (Cloudflare)", "1.1.1.1"),
                ("Steam", "steamcommunity.com"), ("Battle.net", "eu.battle.net")]
     res = {}
 
@@ -611,7 +612,7 @@ def nas_state():
         if out["online"]:
             if IS_WIN:
                 import shutil
-                for p in (r"\\PERSONALCLOUD\Public", r"\\192.168.1.3\Public"):
+                for p in (L._split()[1].replace("/", "\\"), r"\\192.168.1.3\Felles"):
                     try:
                         du = shutil.disk_usage(p)
                         out["total"], out["free"] = du.total, du.free

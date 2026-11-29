@@ -1,4 +1,4 @@
-"""Sikkerhetskopi av lagrede spill til NAS-en (\\\\192.168.1.3\\Public\\Kontrollsenter\\Lagrede spill\\<PC>).
+"""Sikkerhetskopi av lagrede spill til NAS-en (\\\\nas.local\\Felles\\Programmer\\kontrollpanel\\Lagrede spill\\<PC>).
 
 Lagrede spill i Proton-prefikset (Windows-mappene AppData, Documents, Saved Games) og Steams egne
 lagringer (userdata) pakkes per spill. Cache, skyggefiler, logger og filer over 100 MB hoppes over.

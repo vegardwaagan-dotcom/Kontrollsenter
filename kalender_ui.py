@@ -328,7 +328,7 @@ class CalendarPage(Gtk.Box):
         self.title.set_label(f"{MONTHS[m - 1].capitalize()} {y}")
         wk_sel = self.sel.isocalendar()[1]
         self.week_lab.set_markup(f"<b>Uke {wk_sel}</b> · " + ("partallsuke" if wk_sel % 2 == 0 else "oddetallsuke")
-                                 + f"  <span alpha='60%'>(valgt dag)</span>")
+                                 + "  <span alpha='60%'>(valgt dag)</span>")
         self.mcard._title.set_markup(f'<span foreground="{SEASON[m]}">●</span> {i18n.tr("Kalender")}')
         _clear(self.grid)
         wk = Gtk.Label(label=i18n.tr("uke"))

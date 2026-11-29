@@ -12,6 +12,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 import i18n  # noqa: E402
 import nasfiles as N  # noqa: E402
+from tabbed import TabbedPage  # noqa: E402
 
 _t = i18n.tr
 IS_WIN = sys.platform == "win32"
@@ -58,20 +59,62 @@ def _downloads():
     return d
 
 
-class NasPage(Gtk.ScrolledWindow):
+def edit_location_dialog(parent, on_saved=None):
+    """Dialog for å endre adresse eller sti til NAS-disken (SMB-sti eller lokal montert mappe)."""
+    import lanupdate
+    dlg = Adw.AlertDialog(
+        heading=_t("NAS-adresse eller sti"),
+        body=_t("Skriv ny nettverkssti (f.eks. //nas.local/Felles/Programmer/kontrollpanel, \\\\nas.local\\Felles, "
+                "bare IP-adressen) eller en lokal montert mappe (f.eks. /var/home/waagan/mnt/felles)."))
+    e = Gtk.Entry(text=lanupdate.location(), activates_default=True, width_chars=46)
+    dlg.set_extra_child(e)
+    dlg.add_response("cancel", _t("Avbryt"))
+    dlg.add_response("reset", _t("Standard"))
+    dlg.add_response("ok", _t("Lagre"))
+    dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+    dlg.set_default_response("ok")
+
+    def resp(_d, rr):
+        if rr not in ("ok", "reset"):
+            return
+        try:
+            loc = lanupdate.set_location(None if rr == "reset" else e.get_text())
+        except ValueError as err:
+            if on_saved:
+                on_saved(None, str(err))
+            return
+        if on_saved:
+            on_saved(loc, None)
+    dlg.connect("response", resp)
+    dlg.present(parent)
+
+
+class NasPage(TabbedPage):
     def __init__(self):
-        super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        super().__init__("nas")
         self.share, self.path = N.default_share(), ""
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        for side in ("top", "bottom", "start", "end"):
-            getattr(outer, f"set_margin_{side}")(16)
-        self.box = outer
-        self.set_child(Adw.Clamp(maximum_size=1100, child=outer))
+        self.tab("filer", "Filer")
         self._browser()
+        self.tab("styring", "Styring (Debian 12) Beta")
+        import nasctl_ui
+        self.ctl_panel = nasctl_ui.NasCtlPanel()
+        self.box.append(self.ctl_panel)
+        self.tab("utenfor", "Utenfor hjemmet")
         self._gate_card()
         self._remote_card()
+        self.finish()
+        import funksjoner as F
+        self.set_control_enabled(F.on("nas_styring"))
         self.connect("map", lambda *_: self._first())
         self._loaded = False
+
+    def set_control_enabled(self, enabled):
+        child = self.stack.get_child_by_name("styring")
+        if child is None:
+            return
+        if not enabled and self.stack.get_visible_child_name() == "styring":
+            self.show_tab("filer")
+        child.set_child_visible(bool(enabled))
 
     # ---------------------------------------------------------------- filbehandleren
     def _browser(self):
@@ -85,6 +128,12 @@ class NasPage(Gtk.ScrolledWindow):
         self.share_dd.set_tooltip_text(_t("Delt mappe på NAS-en"))
         self.share_dd.connect("notify::selected", self._share_changed)
         top.append(self.share_dd)
+        loc_btn = Gtk.Button(icon_name="emblem-system-symbolic",
+                             tooltip_text=_t("Endre NAS-adresse eller sti …"), valign=Gtk.Align.CENTER)
+        loc_btn.add_css_class("flat")
+        loc_btn.add_css_class("circular")
+        loc_btn.connect("clicked", self._edit_location)
+        top.append(loc_btn)
         i.append(top)
         bar = Gtk.Box(spacing=6)
         self.up_btn = Gtk.Button(icon_name="go-up-symbolic", tooltip_text=_t("Opp én mappe"))
@@ -94,7 +143,9 @@ class NasPage(Gtk.ScrolledWindow):
         bar.append(self.crumbs)
         for icon, tip, fn in (("folder-new-symbolic", "Ny mappe", self._new_folder),
                               ("document-send-symbolic", "Last opp filer", self._pick_upload),
-                              ("view-refresh-symbolic", "Oppdater", lambda *_: self._go(self.path))):
+                              ("view-refresh-symbolic", "Oppdater", lambda *_: self._go(self.path)),
+                              ("emblem-default-symbolic", "Bruk denne mappa for Kontrollsenter (oppdateringer, "
+                                                          "installasjonsfiler, chat og familie)", self._use_here)):
             b = Gtk.Button(icon_name=icon, tooltip_text=_t(tip))
             b.connect("clicked", fn)
             bar.append(b)
@@ -132,8 +183,8 @@ class NasPage(Gtk.ScrolledWindow):
             self.where.set_label(_t("NAS-en svarer ikke: ") + str(r))
             return
         where, shares = r
-        self.where.set_label({"hjemme": _t("● Tilkoblet hjemme"), "tailscale": _t("● Tilkoblet utenfor hjemmet "
-                                                                                    "(Tailscale)")}.get(
+        self.where.set_label({"hjemme": _t("● Tilkoblet hjemme"), "lokal": _t("● Tilkoblet (lokal sti)"),
+                              "tailscale": _t("● Tilkoblet utenfor hjemmet (Tailscale)")}.get(
             where, _t("○ NAS-en er ikke tilgjengelig – se «Utenfor hjemmet» under")))
         names = [s["name"] for s in shares]
         d = N.default_share()                       # den åpne delingen først, så de private
@@ -145,6 +196,37 @@ class NasPage(Gtk.ScrolledWindow):
         self._quiet = False
         if where:
             self._go("")
+
+    def _use_here(self, *_):
+        import lanupdate
+        dlg = Adw.AlertDialog(heading=_t("Bruke denne mappa for Kontrollsenter?"),
+                              body=_t("Oppdateringer, installasjonsfiler (Windows og Android), chat, familie og "
+                                      "sikkerhetskopier legges her:") + "\n" + self.share + "/" + self.path
+                              + "\n\n" + _t("Nå: ") + lanupdate.location()
+                              + "\n" + _t("Det som ligger i den gamle mappa flyttes ikke automatisk."))
+        dlg.add_response("cancel", _t("Avbryt"))
+        dlg.add_response("ok", _t("Bruk mappa"))
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+
+        def resp(_d, r):
+            if r != "ok":
+                return
+            try:
+                self.msg.set_label(N.use_as_location(self.share, self.path))
+            except (ValueError, OSError) as e:
+                self.msg.set_label("✗ " + str(e))
+        dlg.connect("response", resp)
+        dlg.present(self.get_root())
+
+    def _edit_location(self, *_):
+        def saved(loc, err):
+            if err:
+                self.msg.set_label("✗ " + err)
+                return
+            self.msg.set_label(_t("NAS-sti lagret: ") + loc)
+            self.share, self.path, self._loaded = N.default_share(), "", False
+            self._first()
+        edit_location_dialog(self.get_root(), saved)
 
     def _share_changed(self, dd, _p):
         if getattr(self, "_quiet", False):

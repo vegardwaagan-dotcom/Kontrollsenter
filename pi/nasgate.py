@@ -5,7 +5,7 @@
   * Svarer bare fra Tailscale (100.64.0.0/10) og hjemmenettet – og krever nøkkelen fra oppsettet.
   * Siden «/» er en enkel NAS-utforsker (mobilappen åpner den når ingen PC svarer).
   * API: /api/shares, /api/list, /api/file (nedlasting), /api/upload (rå fil), /api/do (mkdir/rename/delete/login).
-Innstillinger: /etc/nasgate.json  {"host": "192.168.1.3", "share": "Public", "key": "...", "port": 27110}
+Innstillinger: /etc/nasgate.json  {"host": "192.168.1.3", "share": "Felles", "key": "...", "port": 27110}
 Innlogging til private mapper lagres i ~/.config/nasgate/logins.json (bare lesbar for brukeren).
 """
 import hmac
@@ -35,7 +35,7 @@ MON = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Ju
 def cfg():
     with open(CFG_PATH, encoding="utf-8") as f:
         c = json.load(f)
-    c.setdefault("share", "Public")
+    c.setdefault("share", "Felles")
     c.setdefault("port", 27110)
     return c
 

@@ -49,15 +49,8 @@ def load_cfg():
 
 
 def save_cfg(c):
-    os.makedirs(os.path.dirname(CFG), exist_ok=True)
-    tmp = CFG + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(c, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, CFG)
-    try:
-        os.chmod(CFG, 0o600)
-    except OSError:
-        pass
+    import atomic_io
+    atomic_io.write_json(CFG, c, ensure_ascii=False, indent=1, mode=0o600)
 
 
 def _hash(token):
@@ -419,6 +412,33 @@ def do_action(win, a):
             return True, NF.delete(share, path, bool(a.get("dir")))
         if do == "login":
             return True, NF.login_set(share, str(a.get("user") or ""), str(a.get("password") or ""))
+        if do == "use_here":
+            return True, NF.use_as_location(share, path)
+        if do == "set_location":
+            import lanupdate
+            loc = lanupdate.set_location(a.get("location"))
+            return True, f"NAS-sti lagret: {loc}"
+        if do == "ctl_service":
+            import nasctl
+            return True, nasctl.service_action(str(a.get("name") or ""), str(a.get("action") or ""))
+        if do == "ctl_apt_check":
+            import nasctl
+            return True, nasctl.apt_check()
+        if do == "ctl_apt_upgrade":
+            import nasctl
+            return True, nasctl.apt_upgrade()
+        if do == "ctl_power":
+            import nasctl
+            return True, nasctl.power(str(a.get("what") or ""))
+        if do == "ctl_wake":
+            import nasctl
+            return True, nasctl.wake()
+        if do == "ctl_ufw":
+            import nasctl
+            return True, nasctl.firewall_open_smb()
+        if do == "torrent_action":
+            import nasctl
+            return True, nasctl.torrent_action(str(a.get("action") or ""), str(a.get("value") or ""))
         raise ValueError("ukjent NAS-handling")
     if kind == "autologin":
         import autologin
@@ -680,8 +700,9 @@ def _feature_action(win, kind, a):
         F.save_cfg(c)
         return True, "Leggetiden er lagret"
     if kind == "bonus":
-        F.give_bonus(int(a.get("minutes", 0)))
-        return True, f"{int(a['minutes'])} min ekstra i dag"
+        mins = int(a.get("minutes", 0))
+        F.give_bonus(mins)
+        return True, f"{mins} min ekstra i dag"
     if kind == "feature":                                   # brytere: auto_update, wishlist
         c = F.cfg()
         k = a.get("key")
@@ -1155,13 +1176,14 @@ class Remote:
         if not token:
             return None
         h = _hash(token)
-        c = load_cfg()
-        for d in c["devices"]:
-            if hmac.compare_digest(d.get("hash", ""), h):
-                if time.time() - d.get("last", 0) > 60:
-                    d["last"] = int(time.time())
-                    save_cfg(c)
-                return d
+        with self.lock:
+            c = load_cfg()
+            for d in c["devices"]:
+                if hmac.compare_digest(d.get("hash", ""), h):
+                    if time.time() - d.get("last", 0) > 60:
+                        d["last"] = int(time.time())
+                        save_cfg(c)
+                    return d
         return None
 
 
@@ -1202,8 +1224,8 @@ def _handler(remote):
 
         def _body(self, limit=MAX_BODY):
             n = int(self.headers.get("Content-Length") or 0)
-            if n > limit:
-                raise ValueError("for stor forespørsel")
+            if n < 0 or n > limit:
+                raise ValueError("ugyldig størrelse" if n < 0 else "for stor forespørsel")
             raw = self.rfile.read(n) if n else b"{}"
             v = json.loads(raw or b"{}")
             if not isinstance(v, dict):
@@ -1374,7 +1396,9 @@ def _handler(remote):
                     if not fp:
                         return self._send(404, {"error": "fant ikke fila"})
                     import mimetypes
-                    return self._send(200, open(fp, "rb").read(), mimetypes.guess_type(fp)[0] or
+                    with open(fp, "rb") as f:
+                        data = f.read()
+                    return self._send(200, data, mimetypes.guess_type(fp)[0] or
                                       "application/octet-stream")
                 if p == "/api/nas/file":                 # NAS-fil til mobilen (nøkkel i adressen – for nedlasting)
                     q = parse_qs(u.query)
@@ -1401,7 +1425,8 @@ def _handler(remote):
                     if not ok:
                         return self._send(401, {"error": "ikke paret eller utløpt lenke"})
                     if p == "/api/clipthumb":
-                        t = clipx.thumb(clipx.any_path(name) or "") if clipx.any_path(name) else None
+                        cp = clipx.nas_fetch(pc, name) if pc else clipx.any_path(name)
+                        t = clipx.thumb(cp) if cp else None
                         if not t:
                             return self._send(404, {"error": "finnes ikke"})
                         with open(t, "rb") as f:
@@ -1430,16 +1455,30 @@ def _handler(remote):
                     return self._send(200, _call_main(lambda: widgets.data(remote.win)))
                 if not self._auth():
                     return
-                if p in ("/api/nas/list", "/api/nas/shares"):
+                if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents"):
                     if (getattr(self, "device", None) or {}).get("role", "full") != "full":
                         return self._send(403, {"error": "denne enheten har begrenset tilgang"})
+                    if p == "/api/nas/ctl":
+                        import nasctl
+                        try:
+                            return self._send(200, nasctl.status())
+                        except Exception as e:  # noqa: BLE001
+                            return self._send(502, {"error": str(e)})
+                    if p == "/api/nas/torrents":
+                        import nasctl
+                        try:
+                            return self._send(200, nasctl.torrents())
+                        except Exception as e:  # noqa: BLE001
+                            return self._send(502, {"error": str(e)})
                     import nasfiles
                     q = parse_qs(u.query)
                     try:
                         if p == "/api/nas/shares":
                             import hjemmeport
+                            import lanupdate
                             return self._send(200, {"shares": nasfiles.shares(), "where": nasfiles.where(),
                                                     "default": nasfiles.default_share(),
+                                                    "location": lanupdate.location(),
                                                     "gate": hjemmeport.gate_for_phone()})
                         share, path = (q.get("share") or [""])[0], (q.get("path") or [""])[0]
                         return self._send(200, {"items": nasfiles.list_dir(share, path), "share": share, "path": path})
@@ -1916,6 +1955,17 @@ def _handler(remote):
 
         def _video(self, path):
             size = os.path.getsize(path)
+            if size == 0:
+                self.send_response(200)
+                self.send_header("Content-Type", getattr(self, "_ctype", None) or "video/mp4")
+                if getattr(self, "_dlname", None):
+                    from urllib.parse import quote
+                    self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(self._dlname))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", "0")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                return
             rng = self.headers.get("Range", "")
             m = re.match(r"bytes=(\d*)-(\d*)", rng)
             start, end = 0, size - 1
@@ -1925,7 +1975,8 @@ def _handler(remote):
                     end = int(m.group(2)) if m.group(2) else size - 1
                 else:
                     start = max(0, size - int(m.group(2)))
-                end = min(end, size - 1, start + 8 * 1024 * 1024 - 1)       # høyst 8 MB per bit
+                start = min(start, size - 1)
+                end = max(start, min(end, size - 1, start + 8 * 1024 * 1024 - 1))       # høyst 8 MB per bit
             length = end - start + 1
             self.send_response(206 if m else 200)
             self.send_header("Content-Type", getattr(self, "_ctype", None) or "video/mp4")

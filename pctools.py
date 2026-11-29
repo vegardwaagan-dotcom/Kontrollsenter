@@ -283,9 +283,12 @@ def benchmark(progress=None):
     pt = P.begin("Ytelsestest", "Prosessor – én kjerne")
     _orig = progress
 
-    def progress(text, _o=_orig, _n=[0]):          # noqa: F811 – også i fremdriftslinjen
-        _n[0] += 1
-        pt.step(_n[0] - 1, 4, text)
+    n_step = 0
+
+    def progress(text, _o=_orig):          # også i fremdriftslinjen
+        nonlocal n_step
+        n_step += 1
+        pt.step(n_step - 1, 4, text)
         if _o:
             _o(text)
     res = {}

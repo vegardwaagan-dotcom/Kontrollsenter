@@ -2,7 +2,7 @@
 
 NAS: Kontrollsenter/AI/<PC-navn>/samtaler (én JSON per samtale) og …/arbeid (mappa AI-en jobber i).
   Linux: en lokal speilkopi synkroniseres med smbclient (henter når AI-siden åpnes, sender etter hvert svar).
-  Windows: NAS-mappa brukes direkte (\\\\NAS\\Public\\Kontrollsenter\\AI\\…).
+  Windows: NAS-mappa brukes direkte (\\\\nas.local\\Felles\\Programmer\\kontrollpanel\\AI\\…).
 Lokalt: ~/.local/share/systemmonitor/ai/.
 """
 import json
@@ -220,9 +220,8 @@ def set_meta(cid, **kw):
     c.update({k: v for k, v in kw.items() if k in ("pinned", "emoji")})
     p = _path(cid)
     with _LOCK:
-        with open(p + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(c, f, ensure_ascii=False, indent=1)
-        os.replace(p + ".tmp", p)
+        import atomic_io
+        atomic_io.write_json(p, c, ensure_ascii=False, indent=1)
     threading.Thread(target=push, args=([p],), daemon=True).start()
 
 
@@ -249,10 +248,8 @@ def save(c, push_now=True):
             c["title"] = first.strip().splitlines()[0][:48]
     p = _path(c["id"])
     with _LOCK:
-        tmp = p + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(c, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, p)
+        import atomic_io
+        atomic_io.write_json(p, c, ensure_ascii=False, indent=1)
     if push_now:
         threading.Thread(target=push, args=([p],), daemon=True).start()
 

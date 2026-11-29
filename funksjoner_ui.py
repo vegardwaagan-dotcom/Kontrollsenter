@@ -90,6 +90,13 @@ def apply(win, profile, keys):
             win.stack.set_visible_child_name("oversikt")
     except Exception:  # noqa: BLE001
         pass
+    try:
+        nas_entry = (getattr(win, "_lazy", {}) or {}).get("nas")
+        nas_page = nas_entry[3] if nas_entry else None
+        if nas_page and hasattr(nas_page, "set_control_enabled"):
+            nas_page.set_control_enabled(F.on("nas_styring"))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def open_dialog(win):
