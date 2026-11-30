@@ -119,11 +119,11 @@ def invite():
     """«ks-venn://adresse:port/kode?alt=…&navn=…» – sendes til vennen. alt = hjemmenettet (virker uten Tailscale
     hjemme, og når dere er på hvert deres Tailscale-nett)."""
     t = tailscale_self()
-    addr = t["dns"] or t["ip"]
+    addr = t["ip"] or t["dns"]                      # IP-en virker også på vennens eget Tailscale-nett (delt maskin)
     lan = _lan_ips()
     if not addr and not lan:
         return None
-    alt = [a for a in ([t["ip"]] if t["dns"] and t["ip"] else []) + lan if a and a != addr]
+    alt = [a for a in ([t["dns"]] if t["dns"] and t["ip"] else []) + lan if a and a != addr]
     addr = addr or lan[0]
     return (f"ks-venn://{addr}:{PORT}/{cfg()['key']}?" + (f"alt={','.join(alt)}&" if alt else "") +
             f"navn={urllib.parse.quote(my_name())}")
@@ -164,7 +164,8 @@ def addrs(f):
     lan = [a for a in f.get("alt") or [] if a.startswith(("192.168.", "10.", "172."))]
     mine = [x.rsplit(".", 1)[0] for x in _lan_ips()]
     out += [a for a in lan if a.rsplit(".", 1)[0] in mine]
-    out += [f.get("addr")] + [a for a in f.get("alt") or [] if a not in out]
+    rest = [f.get("addr")] + [a for a in f.get("alt") or [] if a not in out]
+    out += sorted((a for a in rest if a), key=lambda a: (not re.fullmatch(r"[\d.]+", a), a))   # IP-er før navn
     seen = []
     for a in out:
         if a and a not in seen:
@@ -323,10 +324,31 @@ def _hw():
 # --------------------------------------------------------------------------
 # Vennenes PC-er (henter /api/friend fra hver venn)
 # --------------------------------------------------------------------------
-def fetch_one(f, timeout=4):
+def _resolves(host, timeout=2.0):
+    if re.fullmatch(r"[\d.]+", host or ""):
+        return True
+    res = []
+    t = threading.Thread(target=lambda: res.append(_try_resolve(host)), daemon=True)
+    t.start()
+    t.join(timeout)
+    return bool(res and res[0])
+
+
+def _try_resolve(host):
+    try:
+        socket.getaddrinfo(host, None)
+        return True
+    except OSError:
+        return False
+
+
+def fetch_one(f, timeout=5):
     try:
         d, err = None, None
         for a in addrs(f)[:4]:
+            if not _resolves(a):
+                err = RuntimeError("svarer ikke")
+                continue
             url = f"http://{a}:{f.get('port', PORT)}/api/friend?k={urllib.parse.quote(f['key'])}"
             try:
                 with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Kontrollsenter"}),
@@ -345,6 +367,8 @@ def fetch_one(f, timeout=4):
         d["_seen"] = time.time()
     except Exception as e:  # noqa: BLE001
         old = _CACHE.get(f["addr"]) or {}
+        if old.get("online") and time.time() - (old.get("_seen") or 0) < 90:
+            return old                                    # kort utfall (f.eks. PC-en er travel i et spill) – vis som før
         d = {**{k: v for k, v in old.items() if k in ("model", "os", "cpu", "gpu", "ram", "board", "name")},
              "online": False, "error": "svarer ikke" if "timed out" in str(e) or "refused" in str(e) or
              "Errno" in str(e) else str(e)[:80], "_seen": old.get("_seen")}
@@ -364,9 +388,16 @@ def fetch_all():
     th = [threading.Thread(target=one, args=(i, f), daemon=True) for i, f in enumerate(fs)]
     for t in th:
         t.start()
+    end = time.time() + 12
     for t in th:
-        t.join(6)
-    return [x for x in out if x]
+        t.join(max(0.1, end - time.time()))
+    for i, f in enumerate(fs):                            # svarte ikke i tide: vis det vi vet – aldri fjern vennen
+        if out[i] is None:
+            old = dict(_CACHE.get(f["addr"]) or {})
+            out[i] = {**old, "friend": f["name"], "addr": f["addr"],
+                      "online": bool(old.get("online") and time.time() - (old.get("_seen") or 0) < 90),
+                      "error": old.get("error") or "henter …"}
+    return out
 
 
 def state():

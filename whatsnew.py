@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.27", "Venner utenfor hjemmet forsvinner ikke lenger", [
+            "Rettet: en venn utenfor hjemmet kunne forsvinne fra lista etter en stund (f.eks. når PC-en var travel i et "
+            "spill) – vennen blir nå stående, og et kort utfall vises ikke",
+            "Raskere og sikrere kontakt: Tailscale-IP-adressen prøves før navnet (navnet finnes ikke på vennens eget "
+            "Tailscale-nett), og et navn som ikke svarer henger ikke lenger i mange sekunder",
+            "Nye invitasjoner bruker Tailscale-IP-adressen – send gjerne en ny invitasjon til vennene dine",
+        ]),
     ("1.0.26", "Ryddigere knapper og spillskjerm tilpasset mobilen", [
             "Spillskjermen (den som kommer opp når du spiller) passer nå skikkelig på telefonen – stående og liggende, "
             "jevne ruter uten hull, store tall i midten og plass til kamerahullet og avrundede hjørner",
