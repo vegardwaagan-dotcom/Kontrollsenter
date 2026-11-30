@@ -787,12 +787,14 @@ class AiPage(Gtk.Box):
         else:
             self.state.set_label(f"{t['by']} · {st['version']}" + ("" if st["login"] else " · " +
                                                                    i18n.tr("ikke pålogget")))
+            gem = self.tool == "gemini"
             if not st["login"]:
-                self._main = ("Logg inn", lambda: ai.login(self.tool))
-                self.main_btn.set_label(i18n.tr("Logg inn"))
+                self._main = ("Legg inn nøkkel", None) if gem else ("Logg inn", lambda: ai.login(self.tool))
+                self.main_btn.set_label(i18n.tr("Legg inn nøkkel" if gem else "Logg inn"))
                 self.main_btn.set_visible(True)
             items = [("Åpne i terminal (arbeidsmappa)", lambda: ai.open_terminal(self.tool, S.workdir())),
-                     ("Logg inn på nytt", lambda: ai.login(self.tool)), ("Oppdater", lambda: ai.update(self.tool))]
+                     ("Bytt API-nøkkel …", "gemkey") if gem else ("Logg inn på nytt", lambda: ai.login(self.tool)),
+                     ("Oppdater", lambda: ai.update(self.tool))]
             if not ai.IS_WIN:
                 items.append(("Avinstaller …", None))
         pop = Gtk.Popover()
@@ -803,6 +805,7 @@ class AiPage(Gtk.Box):
             b.add_css_class("flat")
             b.get_child().set_xalign(0)
             b.connect("clicked", lambda _b, f=fn, lab=label: (pop.popdown(), self._confirm_uninstall() if f is None
+                                                              else self._gemini_key_dialog() if f == "gemkey"
                                                               else self._run(lab, f)))
             box.append(b)
         if items:
@@ -952,7 +955,41 @@ class AiPage(Gtk.Box):
         return box
 
     def _main_action(self):
+        if self._main[1] is None:
+            self._gemini_key_dialog()
+            return
         self._run(*self._main)
+
+    def _gemini_key_dialog(self):
+        """Gemini: Google stengte innloggingen med Google-konto – bruk en gratis API-nøkkel fra AI Studio."""
+        dlg = Adw.AlertDialog(
+            heading=i18n.tr("Gemini API-nøkkel"),
+            body=i18n.tr("Google har stengt innloggingen med Google-konto i Gemini-programmet. Lag en gratis "
+                         "API-nøkkel i Google AI Studio (trykk «Hent nøkkel», logg inn med Google-kontoen og velg "
+                         "«Create API key»), og lim den inn her. Nøkkelen lagres trygt i nøkkelringen."))
+        e = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="AIza…", activates_default=True)
+        dlg.set_extra_child(e)
+        dlg.add_response("cancel", i18n.tr("Avbryt"))
+        dlg.add_response("get", i18n.tr("Hent nøkkel"))
+        if ai.gemini_key():
+            dlg.add_response("remove", i18n.tr("Fjern nøkkelen"))
+            dlg.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.add_response("save", i18n.tr("Lagre"))
+        dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("save")
+        dlg.set_close_response("cancel")
+
+        def resp(d, r):
+            if r == "get":
+                Gtk.UriLauncher(uri=ai.GEMINI_KEY_URL).launch(self.get_root(), None, None, None)
+                GLib.idle_add(lambda: (self._gemini_key_dialog(), False)[1])
+                return
+            if r in ("save", "remove"):
+                key = "" if r == "remove" else e.get_text()
+                e.set_text("")
+                self._run("Lagrer", lambda: ai.set_gemini_key(key))
+        dlg.connect("response", resp)
+        dlg.present(self.get_root())
 
     def _run(self, label, fn):
         self.status.set_label(i18n.tr(label) + " …")

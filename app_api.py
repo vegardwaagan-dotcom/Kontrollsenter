@@ -573,6 +573,9 @@ def action(win, kind, a, notify):
     if kind == "aiconfirm":
         import ai_bridge
         return True, "OK" if ai_bridge.answer_pending(str(a.get("id") or ""), bool(a.get("ok"))) else "Allerede svart"
+    if kind == "aigemkey":                               # Gemini API-nøkkel fra mobilen (lagres i nøkkelringen på PC-en)
+        import ai
+        return True, ai.set_gemini_key(str(a.get("key") or ""))
     if kind == "aiset":
         import ai
         kw = {k: a[k] for k in ("tool", "persona", "confirm") if k in a}

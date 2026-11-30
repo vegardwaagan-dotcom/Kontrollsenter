@@ -115,7 +115,21 @@ $("#ai-text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.s
 $("#ai-text").addEventListener("input", (e) => { e.target.style.height = "auto"; e.target.style.height = Math.min(140, e.target.scrollHeight) + "px"; });
 $("#ai-conv").onchange = () => { aiCid = $("#ai-conv").value; setPref("ai_cid", aiCid); aiLoadConv(); };
 $("#ai-new").onclick = () => { aiCid = ""; setPref("ai_cid", ""); $("#ai-conv").value = ""; aiLoadConv(); $("#ai-text").focus(); };
-$("#ai-tool").onchange = () => act({ a: "aiset", tool: $("#ai-tool").value }, true).then(aiLoadState);
+$("#ai-tool").onchange = async () => {
+  const id = $("#ai-tool").value, t = ((aiSt && aiSt.tools) || []).find((x) => x.id === id);
+  await act({ a: "aiset", tool: id }, true);
+  if (id === "gemini" && t && !t.ok) await aiGeminiKey();
+  aiLoadState();
+};
+// Gemini: Google stengte innloggingen med Google-konto – en gratis API-nøkkel fra AI Studio brukes i stedet
+async function aiGeminiKey() {
+  if (await confirmDlg("Gemini trenger en gratis API-nøkkel fra Google AI Studio. Åpne siden nå? (Logg inn med Google-kontoen og velg «Create API key», kopier nøkkelen og kom tilbake hit.)"))
+    window.open("https://aistudio.google.com/apikey", "_blank");
+  const key = prompt("Lim inn Gemini API-nøkkelen (starter med «AIza»):", "");
+  if (!key || !key.trim()) return;
+  const r = await act({ a: "aigemkey", key: key.trim() }, true);
+  toast(r && r.ok ? r.msg : "Feil: " + ((r && r.msg) || "ukjent"));
+}
 $("#ai-att").onclick = () => $("#ai-file").click();
 $("#ai-file").onchange = (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;

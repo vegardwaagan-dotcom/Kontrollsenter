@@ -95,7 +95,53 @@ def version(tool, force=False):
 
 def logged_in(tool):
     t = TOOLS[tool]
+    if tool == "gemini":                    # Google stengte «Logg inn med Google» (Code Assist) for privatpersoner
+        return bool(gemini_key())
     return any(os.path.exists(p) for p in t["auth"]) or any(os.environ.get(k) for k in t.get("env_auth", []))
+
+
+# --------------------------------------------------------------------------
+# Gemini: API-nøkkel (gratis fra Google AI Studio) – innloggingen med Google-konto virker ikke lenger
+# --------------------------------------------------------------------------
+GEMINI_KEY_URL = "https://aistudio.google.com/apikey"
+GEMINI_GONE = "no longer supported for Gemini Code Assist"
+
+
+def gemini_key():
+    for k in TOOLS["gemini"].get("env_auth", []):
+        if os.environ.get(k):
+            return os.environ[k]
+    import ksecret
+    return ksecret.get("gemini_api_key")
+
+
+def _gemini_auth(kind):
+    """Still Gemini-programmet til «gemini-api-key» (eller tilbake) i ~/.gemini/settings.json."""
+    p = os.path.join(HOME, ".gemini", "settings.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            s = json.load(f)
+    except (OSError, ValueError):
+        s = {}
+    if not os.path.exists(p + ".kontrollsenter-bak") and os.path.exists(p):
+        shutil.copy2(p, p + ".kontrollsenter-bak")
+    s.setdefault("security", {}).setdefault("auth", {})["selectedType"] = kind
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    import atomic_io
+    atomic_io.write_json(p, s, indent=2)
+
+
+def set_gemini_key(key):
+    import ksecret
+    key = str(key or "").strip()
+    if not key:
+        ksecret.set("gemini_api_key", "")
+        return "Gemini-nøkkelen er fjernet"
+    if not key.startswith("AIza") or len(key) < 30 or any(c.isspace() for c in key):
+        raise ValueError("det ser ikke ut som en Gemini API-nøkkel (den starter med «AIza»)")
+    ksecret.set("gemini_api_key", key, "Kontrollsenter – Gemini API-nøkkel")
+    _gemini_auth("gemini-api-key")
+    return "Gemini er klar ✓ – nøkkelen er lagret trygt"
 
 
 def status(tool):
@@ -133,6 +179,8 @@ def open_terminal(tool, folder=None):
 
 
 def login(tool):
+    if tool == "gemini":
+        raise RuntimeError("Gemini trenger en API-nøkkel – trykk «Legg inn nøkkel»")
     _terminal(TOOLS[tool]["login_cmd"])
     return "Logg inn i terminalvinduet – kom tilbake hit når du er ferdig"
 
@@ -344,6 +392,10 @@ def ask(tool, prompt, folder=None, allow_edit=False, on_text=None, on_done=None,
         if allow_edit:
             cmd += ["--permission-mode", "acceptEdits"]
     elif tool == "gemini":
+        key = gemini_key()
+        if not key:
+            raise RuntimeError("Gemini trenger en gratis API-nøkkel – trykk «Legg inn nøkkel» (aistudio.google.com/apikey)")
+        _gemini_auth("gemini-api-key")
         cmd = [b, "-p", f"{rules}\n\n{asked}", "-o", "stream-json"]
         if allow_edit:
             cmd += ["--approval-mode", "auto_edit"]
@@ -360,6 +412,9 @@ def ask(tool, prompt, folder=None, allow_edit=False, on_text=None, on_done=None,
         cmd += [f"{rules}\n\n{asked}"]
     kw = {"creationflags": 0x08000000} if IS_WIN else {"start_new_session": True}
     env = {**os.environ, "PATH": (ks_bin() + os.pathsep if control else "") + PATH, "NO_COLOR": "1"}
+    if tool == "gemini":
+        env["GEMINI_API_KEY"] = gemini_key()
+        env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"          # kjøres uten skjerm – mappa velges i appen
     try:
         import remote
         env["KS_PORT"] = str(remote.PORT)
@@ -388,7 +443,17 @@ def ask(tool, prompt, folder=None, allow_edit=False, on_text=None, on_done=None,
             try:
                 j = json.loads(line)
             except ValueError:
-                if not line.startswith(("Reading additional input", "Loaded cached")):
+                if GEMINI_GONE in line:
+                    text("✗ Google har stengt innloggingen med Google-konto for Gemini. Lag en gratis API-nøkkel på "
+                         f"{GEMINI_KEY_URL} og trykk «Legg inn nøkkel».\n")
+                elif "API key not valid" in line or "API_KEY_INVALID" in line:
+                    if not got.get("badkey"):
+                        got["badkey"] = True
+                        text("✗ Google godtok ikke Gemini-nøkkelen. Lag en ny på " + GEMINI_KEY_URL
+                             + " og trykk «Bytt API-nøkkel» (⋯).\n")
+                elif not line.startswith(("Reading additional input", "Loaded cached", "Warning:", "Ripgrep is not",
+                                          "Loaded credentials", "Data collection is", "[STARTUP]", "at ",
+                                          "Error generating content", "Full report available", "}", "]")):
                     text(line + "\n")                      # feilmelding o.l. i ren tekst
                 continue
             if not isinstance(j, dict):

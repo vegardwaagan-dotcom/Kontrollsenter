@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.16", "Gemini virker igjen", [
+            "Google har stengt innloggingen med Google-konto i Gemini-programmet («This client is no longer supported»). "
+            "Gemini bruker nå en gratis API-nøkkel fra Google AI Studio: trykk «Legg inn nøkkel» i AI-fanen "
+            "(mobilappen spør når du velger Gemini)",
+            "Nøkkelen lagres trygt i nøkkelringen (Windows: kryptert), aldri i klartekst",
+            "Advarsler og tekniske feilspor fra Gemini havner ikke lenger i chatten – du får en forståelig beskjed",
+        ]),
     ("1.0.15", "SSH-terminal til NAS-en", [
             "Ny knapp «🖥 SSH-terminal» under NAS-disken › Styring: åpner et terminalvindu på NAS-en, logget inn "
             "med en gang (Konsole, Ptyxis, GNOME Terminal … – Windows Terminal på Windows)",
