@@ -84,22 +84,44 @@ def _keypair():
         return f.read().strip()
 
 
-def _ssh_base(host, user, port=22):
-    return [
+_GATE = __import__("threading").BoundedSemaphore(2)      # høyst to samtidige kall – NAS-en har én kjerne
+
+
+def _ssh_base(host, user, port=22, mux=True):
+    args = [
         "ssh",
         "-p", str(_valid_port(port)),
         "-o", f"UserKnownHostsFile={KNOWN}",
         "-o", "StrictHostKeyChecking=accept-new",
-        "-o", "ConnectTimeout=10",
+        "-o", "ConnectTimeout=25",
         "-o", "ServerAliveInterval=15",
-        f"{_valid_user(user)}@{_valid_host(host)}",
     ]
+    if mux and not IS_WIN:                     # én felles forbindelse som gjenbrukes (mye raskere for den lille NAS-en)
+        d = os.path.expanduser("~/.cache/systemmonitor")
+        os.makedirs(d, exist_ok=True)
+        args += ["-o", "ControlMaster=no", "-o", f"ControlPath={d}/nas-ssh-%C"]
+    return args + [f"{_valid_user(user)}@{_valid_host(host)}"]
+
+
+_MASTER_LOCK = __import__("threading").Lock()
+
+
+def _ensure_master(args):
+    """Start (eller gjenbruk) én bakgrunnsforbindelse til NAS-en. Startes med -f og uten utdata, ellers blir
+    Python hengende og venter på den."""
+    with _MASTER_LOCK:
+        chk = subprocess.run(args[:-1] + ["-O", "check", args[-1]], capture_output=True, timeout=10)
+        if chk.returncode == 0:
+            return
+        m = [("ControlMaster=yes" if a == "ControlMaster=no" else a) for a in args[:-1]]
+        subprocess.run(m + ["-o", "ControlPersist=180", "-N", "-f", args[-1]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
 
 
 def _run_ssh(host, user, command, port=22, password=None, stdin=None, timeout=60):
     if not ssh_available():
         raise RuntimeError("SSH mangler på denne PC-en")
-    args = _ssh_base(host, user, port)
+    args = _ssh_base(host, user, port, mux=password is None)
     env = dict(os.environ)
     askpass = None
     if password is not None:
@@ -114,8 +136,15 @@ def _run_ssh(host, user, command, port=22, password=None, stdin=None, timeout=60
         if not os.path.exists(KEYFILE):
             raise RuntimeError("NAS-styring er ikke koblet opp ennå")
         args[1:1] = ["-i", KEYFILE, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes"]
+    if password is None and not IS_WIN:
+        _ensure_master(args)
     try:
-        r = subprocess.run(args + [command], input=stdin, capture_output=True, text=True, timeout=timeout, env=env)
+        with _GATE:
+            r = subprocess.run(args + [command], input=stdin, capture_output=True, text=True, timeout=timeout, env=env)
+            if r.returncode == 255 and "timed out" in (r.stderr or "") and password is None:
+                time.sleep(2)                          # NAS-en var travel – prøv én gang til
+                r = subprocess.run(args + [command], input=stdin, capture_output=True, text=True, timeout=timeout,
+                                   env=env)
     finally:
         if askpass:
             try:

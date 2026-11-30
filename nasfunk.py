@@ -19,10 +19,20 @@ def _local(name):
     return os.path.join(HERE, "nas", name)
 
 
+_ENSURE = __import__("threading").Lock()
+
+
 def ensure():
     """Legg inn / oppdater ks-nas på NAS-en hvis den mangler eller er gammel (sjekkes høyst hvert 10. min)."""
     if time.time() - _OK["t"] < 600:
         return
+    with _ENSURE:                                      # bare én oppdaterer om gangen
+        if time.time() - _OK["t"] < 600:
+            return
+        _ensure()
+
+
+def _ensure():
     want = {n: hashlib.sha256(open(_local(n), "rb").read()).hexdigest() for n in TOOLS}
     r = nasctl._run("sha256sum " + " ".join(TOOLS.values()) + " 2>/dev/null", timeout=30)
     have = {os.path.basename(ln.split()[1]): ln.split()[0] for ln in r.stdout.splitlines() if len(ln.split()) == 2}

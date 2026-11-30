@@ -13,6 +13,11 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.21", "Raskere og stabil kontakt med NAS-en", [
+            "Rettet: «Fikk ikke kontakt med NAS-en … port 22 timed out» i Funksjoner – Kontrollsenter bruker nå én felles "
+            "forbindelse til NAS-en i stedet for mange samtidige (hvert kall går ca. 50 ganger raskere)",
+            "Høyst to NAS-kall om gangen, og ett nytt forsøk hvis NAS-en er travel",
+        ]),
     ("1.0.20", "Bildebackup, familiealbum, NAS-widget og sky-backup", [
             "Android: bildebackup – nye bilder og videoer fra telefonen legges i Felles/Bilder/Familie/År/Måned på NAS-en "
             "(på wifi, hver time). Slå på under NAS-funksjoner › 📷 Bilder – «nye bilder» eller «send alle»",

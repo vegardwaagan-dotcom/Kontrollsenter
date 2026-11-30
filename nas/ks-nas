@@ -937,7 +937,7 @@ def hent(url, folder=None):
     log = f"{VAR}/hent/{jid}.log"
     meta = {"id": jid, "url": url, "mappe": dest, "t": time.time()}
     write(f"{VAR}/hent/{jid}.json", json.dumps(meta, ensure_ascii=False))
-    r = sh(["systemd-run", f"--unit=ks-hent-{jid}", "-p", "Nice=15", "-p", "IOSchedulingClass=idle",
+    r = sh(["systemd-run", f"--unit=ks-hent-{jid}", "--collect", "-p", "Nice=15", "-p", "IOSchedulingClass=idle",
             "-p", "User=debian-transmission", "-p", "UMask=0002", "--", "/usr/bin/wget", "-c", "--content-disposition", "--trust-server-names",
             "--progress=dot:mega", "-o", log, "-P", dest, url])
     if not os.stat(dest).st_mode & 0o002:                  # wget kjører som torrent-brukeren – mappa må være skrivbar
