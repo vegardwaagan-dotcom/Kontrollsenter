@@ -1145,3 +1145,10 @@ body.fa-open { overflow: hidden; }
 .tor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
 .tor-grid label { display: flex; flex-direction: column; gap: 4px; }
 .tor-grid input, .tor-grid select { width: 100%; box-sizing: border-box; }
+
+/* NAS: filmer og serier */
+.nf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin-top: 8px; }
+.nf-tile { cursor: pointer; text-align: center; }
+.nf-tile img, .nf-noimg { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: var(--card2, #333); }
+.nf-noimg { display: flex; align-items: center; justify-content: center; font-size: 2em; }
+.nf-hit { padding: 6px 0; border-bottom: 1px solid var(--line, #8883); cursor: pointer; }

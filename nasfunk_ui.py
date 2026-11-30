@@ -765,3 +765,165 @@ class BackupPanel(Gtk.Box):
             self.refresh()
         dlg.connect("response", resp)
         dlg.present(self.get_root())
+
+
+# ====================================================================== Film og serier
+class MediaPanel(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.msg = _lbl(_t("Henter filmer og serier …"), dim=True, small=True)
+        self.append(self.msg)
+        self.cont = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.append(self.cont)
+        top = Gtk.Box(spacing=8)
+        self.search = Gtk.SearchEntry(placeholder_text=_t("Søk i filmer og serier"), hexpand=True)
+        self.search.connect("search-changed", lambda *_: self._render())
+        top.append(self.search)
+        self.kind = Gtk.DropDown.new(Gtk.StringList.new([_t("Alt"), _t("Filmer"), _t("Serier")]), None)
+        self.kind.connect("notify::selected", lambda *_: self._render())
+        top.append(self.kind)
+        top.append(_btn("↻", lambda: self.refresh(True), tip="Oppdater"))
+        self.append(top)
+        self.grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=8, min_children_per_line=2,
+                                column_spacing=12, row_spacing=12, homogeneous=True)
+        self.append(self.grid)
+        self.append(self._settings_card())
+        self.items = []
+        self._loaded = False
+        self.connect("map", lambda *_: (not self._loaded) and self.refresh())
+
+    def refresh(self, fresh=False):
+        import nasmedia
+        self._loaded = True
+        self.msg.set_label(_t("Henter filmer og serier …"))
+
+        def done(r):
+            if isinstance(r, Exception):
+                self.msg.set_label("✗ " + str(r))
+                return
+            self.items = r
+            n_f = sum(1 for x in r if x["type"] == "Filmer")
+            self.msg.set_label(f"{n_f} filmer · {len(r) - n_f} serier – i Felles/Filmer og Felles/Serier (torrenter "
+                               "sorteres dit av seg selv)")
+            self._render()
+        _bg(lambda: nasmedia.media(fresh), done)
+
+    def _render(self):
+        _clear(self.cont)
+        _clear(self.grid)
+        q = self.search.get_text().strip().lower()
+        kind = (None, "Filmer", "Serier")[self.kind.get_selected()]
+        cont = [m for m in self.items if m.get("fortsett")]
+        if cont and not q:
+            self.cont.append(_lbl(_t("Fortsett å se"), small=True))
+            row = Gtk.Box(spacing=8)
+            for m in sorted(cont, key=lambda x: -x["fortsett"]["t"])[:6]:
+                f = m["fortsett"]
+                b = Gtk.Button(label=f"▶ {m['tittel']}  ·  {f['pos'] // 60} min" + (f" av {f['len'] // 60}" if f.get("len")
+                                                                                     else ""))
+                b.add_css_class("suggested-action")
+                b.connect("clicked", lambda *_a, mm=m: self._play(mm["fortsett"]["fil"], mm["tittel"]))
+                row.append(b)
+            sc = Gtk.ScrolledWindow(vscrollbar_policy=Gtk.PolicyType.NEVER, child=row, min_content_height=44)
+            self.cont.append(sc)
+        for m in self.items:
+            if kind and m["type"] != kind:
+                continue
+            if q and q not in (m["tittel"] + " " + (m.get("aar") or "") + " " + m.get("beskrivelse", "")).lower():
+                continue
+            self.grid.append(self._tile(m))
+        if not self.items:
+            self.grid.append(_lbl(_t("Ingen filmer eller serier ennå. Legg dem i Felles/Filmer og Felles/Serier (én mappe "
+                                     "per film/serie, f.eks. «Inception (2010)»), eller la torrent-sorteringen gjøre det."),
+                                  dim=True))
+
+    def _tile(self, m):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, width_request=150)
+        pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True, height_request=210, width_request=150)
+        pic.add_css_class("card")
+        box.append(pic)
+        if m.get("plakat"):
+            import nasmedia
+
+            def got(path):
+                if not isinstance(path, Exception):
+                    pic.set_filename(path)
+            _bg(lambda: nasmedia.poster(m["mappe"]), got)
+        t = _lbl(m["tittel"] + (f" ({m['aar']})" if m.get("aar") else ""), small=True)
+        t.set_justify(Gtk.Justification.CENTER)
+        t.set_xalign(0.5)
+        box.append(t)
+        if m.get("fortsett"):
+            box.append(Gtk.ProgressBar(fraction=min(1, m["fortsett"]["pos"] / max(1, m["fortsett"].get("len") or 1))))
+        btn = Gtk.Button(child=box)
+        btn.add_css_class("flat")
+        btn.connect("clicked", lambda *_: self._details(m))
+        return btn
+
+    def _details(self, m):
+        dlg = Adw.AlertDialog(heading=m["tittel"] + (f" ({m['aar']})" if m.get("aar") else ""),
+                              body=(m.get("beskrivelse") or _t("Ingen beskrivelse ennå – hentes om natta.")))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        f = m.get("fortsett")
+        if f:
+            box.append(_btn(f"▶ Fortsett ({f['pos'] // 60} min)", lambda: (dlg.close(), self._play(f["fil"], m["tittel"])),
+                            "suggested-action"))
+        files = m.get("filer") or []
+        if len(files) == 1:
+            box.append(_btn("▶ Spill av fra start", lambda: (dlg.close(), self._play(files[0], m["tittel"], 0))))
+        else:
+            lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            for fil in files[:300]:
+                b = Gtk.Button(label="▶ " + fil.split("/", 2)[-1])
+                b.add_css_class("flat")
+                b.get_child().set_xalign(0)
+                b.get_child().set_ellipsize(3)
+                b.connect("clicked", lambda *_a, ff=fil: (dlg.close(), self._play(ff, m["tittel"])))
+                lst.append(b)
+            box.append(Gtk.ScrolledWindow(child=lst, min_content_height=min(360, 34 * max(1, len(files))),
+                                          min_content_width=520))
+        if not files:
+            box.append(_lbl(_t("Fant ingen videofiler i mappa."), dim=True))
+        box.append(_lbl(f"{m.get('undertekster', 0)} av {len(files)} har undertekst", dim=True, small=True))
+        dlg.set_extra_child(box)
+        dlg.add_response("close", _t("Lukk"))
+        dlg.present(self.get_root())
+
+    def _play(self, fil, title, start=None):
+        import nasmedia
+        self.msg.set_label(_t("Starter VLC …"))
+        _bg(lambda: nasmedia.play(fil, title, start), lambda r: self.msg.set_label(
+            ("✗ " if isinstance(r, Exception) else "") + str(r)))
+
+    def _settings_card(self):
+        import nasmedia
+        c, i = _card("💬 Undertekster og plakater",
+                     "Plakat og handling hentes fra Wikipedia hver natt. Undertekster (norsk, ellers engelsk) hentes fra "
+                     "OpenSubtitles – lag en gratis API-nøkkel på opensubtitles.com (Profil › API consumers).")
+        st = _lbl(dim=True, small=True)
+        i.append(st)
+        row = Gtk.Box(spacing=8)
+        key = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text=_t("OpenSubtitles API-nøkkel"), hexpand=True)
+        row.append(key)
+        user = Gtk.Entry(placeholder_text=_t("Brukernavn (valgfritt – flere nedlastinger)"))
+        row.append(user)
+        pw = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text=_t("Passord"))
+        row.append(pw)
+        i.append(row)
+        r2 = Gtk.Box(spacing=8)
+
+        def save():
+            k, u, p = key.get_text(), user.get_text(), pw.get_text()
+            key.set_text("")
+            pw.set_text("")
+            _bg(lambda: nasmedia.set_subtitle_key(k, u, p), lambda r: st.set_label(
+                ("✗ " if isinstance(r, Exception) else "") + str(r)))
+        r2.append(_btn("Lagre nøkkel", save, "suggested-action"))
+        r2.append(_btn("Hent plakater og undertekster nå", lambda: st.set_label(nasmedia.fetch_now())))
+        r2.append(_btn("Lag nøkkel …", lambda: Gtk.UriLauncher(uri="https://www.opensubtitles.com/en/consumers").launch(
+            self.get_root(), None, None, None)))
+        i.append(r2)
+        _bg(nasmedia.subtitle_status, lambda r: st.set_label(
+            "" if isinstance(r, Exception) else ("✓ API-nøkkel er lagt inn" + (f" ({r['bruker']})" if r.get("bruker") else "")
+                                                 if r.get("nøkkel") else "Ingen API-nøkkel ennå – undertekster hentes ikke")))
+        return c

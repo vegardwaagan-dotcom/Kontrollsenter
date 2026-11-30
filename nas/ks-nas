@@ -51,6 +51,9 @@ DEFAULTS = {
     "smart_varsel_temp": 55,
     "kvoter": {},                 # {"William": 500} – GB per deling, Kontrollsenter varsler ved 90 %
     "ukesrapport": True,
+    "plakater": True,             # plakat og handling fra Wikipedia for filmer og serier
+    "undertekster": True, "undertekst_spraak": "no,en",   # OpenSubtitles (trenger API-nøkkel)
+    "musikkliste": True,          # «Alle sanger.m3u» i Felles/Musikk
 }
 
 
@@ -506,6 +509,222 @@ def papirkurv(empty=False):
     return {"filer": items[:300], "antall": len(items), "b": total}
 
 
+# ------------------------------------------------------------------ media: plakater, undertekster, musikkliste
+UA = "Kontrollsenter-NAS/1.0 (hjemme-NAS)"
+SUBKEY = ETC + "/opensubtitles.json"
+
+
+def _http_json(url, data=None, headers=None, timeout=25):
+    import urllib.request
+    h = {"User-Agent": UA, "Accept": "application/json", **(headers or {})}
+    if data is not None:
+        data = json.dumps(data).encode()
+        h["Content-Type"] = "application/json"
+    return json.load(urllib.request.urlopen(urllib.request.Request(url, data, h), timeout=timeout))
+
+
+def _http_get(url, dest, timeout=60, limit=15 * 1024 * 1024):
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=timeout) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("for stor fil")
+    with open(dest + ".tmp", "wb") as f:
+        f.write(data)
+    os.replace(dest + ".tmp", dest)
+    os.chmod(dest, 0o666)
+
+
+def _title_year(name):
+    m = re.match(r"^(.*?)\s*\((\d{4})\)\s*$", name)
+    return (m.group(1), m.group(2)) if m else (name, None)
+
+
+def _wiki(title, year, series):
+    """Plakat-URL, beskrivelse og tittel fra Wikipedia (engelsk for bildet, norsk tekst hvis den finnes)."""
+    import urllib.parse
+    q = f"{title} {year or ''} {'TV series' if series else 'film'}".strip()
+    url = ("https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=3&gsrsearch="
+           + urllib.parse.quote(q) + "&prop=pageimages|extracts|langlinks&piprop=original&pilicense=any&exintro=1&explaintext=1"
+           "&exsentences=4&lllang=no&redirects=1")
+    pages = sorted(((_http_json(url).get("query") or {}).get("pages") or {}).values(), key=lambda p: p.get("index", 9))
+    for p in pages:
+        if (p.get("original") or {}).get("source"):
+            text, ptitle = p.get("extract", ""), p.get("title")
+            ll = (p.get("langlinks") or [{}])[0].get("*")
+            if ll:
+                try:
+                    no = _http_json("https://no.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1"
+                                    "&explaintext=1&exsentences=4&redirects=1&titles=" + urllib.parse.quote(ll))
+                    npg = next(iter(((no.get("query") or {}).get("pages") or {}).values()), {})
+                    if npg.get("extract"):
+                        text, ptitle = npg["extract"], ll
+                except Exception:  # noqa: BLE001
+                    pass
+            return p["original"]["source"], text, ptitle
+    return None, None, None
+
+
+VIDEO_EXT = (".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".wmv", ".webm")
+
+
+def _videos(folder, limit=300):
+    out_ = []
+    for dp, dns, fns in os.walk(folder):
+        dns[:] = sorted(d for d in dns if not d.startswith("."))
+        for fn in sorted(fns):
+            if fn.lower().endswith(VIDEO_EXT) and "sample" not in fn.lower():
+                out_.append(os.path.join(dp, fn))
+                if len(out_) >= limit:
+                    return out_
+    return out_
+
+
+def media_liste():
+    res = []
+    for kind in ("Filmer", "Serier"):
+        base = f"{FELLES}/{kind}"
+        if not os.path.isdir(base):
+            continue
+        for e in sorted(os.scandir(base), key=lambda x: x.name.lower()):
+            if not e.is_dir() or e.name.startswith("."):
+                continue
+            info = {}
+            try:
+                info = json.load(open(e.path + "/info.json"))
+            except (OSError, ValueError):
+                pass
+            t, y = _title_year(e.name)
+            vids = _videos(e.path, 400 if kind == "Serier" else 20)
+            res.append({"type": kind, "mappe": f"{kind}/{e.name}", "tittel": info.get("tittel") or t, "aar": y,
+                        "beskrivelse": info.get("beskrivelse", ""), "plakat": os.path.exists(e.path + "/poster.jpg"),
+                        "filer": [v[len(FELLES) + 1:] for v in vids],
+                        "undertekster": sum(1 for v in vids if _has_subs(v))})
+    return {"media": res}
+
+
+def plakater(limit=40):
+    n = 0
+    for kind in ("Filmer", "Serier"):
+        base = f"{FELLES}/{kind}"
+        if not os.path.isdir(base):
+            continue
+        for e in sorted(os.scandir(base), key=lambda x: x.name.lower()):
+            if n >= limit:
+                return n
+            if not e.is_dir() or e.name.startswith(".") or os.path.exists(e.path + "/info.json"):
+                continue
+            t, y = _title_year(e.name)
+            info = {"tittel": t, "aar": y, "t": time.time()}
+            try:
+                img, text, ptitle = _wiki(t, y, kind == "Serier")
+                if img:
+                    _http_get(img, e.path + "/poster.jpg")
+                    info.update(beskrivelse=text or "", kilde=f"Wikipedia: {ptitle}")
+            except Exception as ex:  # noqa: BLE001
+                info["feil"] = str(ex)[:200]
+            write(e.path + "/info.json", json.dumps(info, ensure_ascii=False), 0o666)
+            n += 1
+            time.sleep(1)
+    return n
+
+
+def _moviehash(path):
+    import struct
+    size = os.path.getsize(path)
+    if size < 131072:
+        return None
+    h = size
+    with open(path, "rb") as f:
+        for pos in (0, size - 65536):
+            f.seek(pos)
+            buf = f.read(65536)
+            for (x,) in struct.iter_unpack("<Q", buf):
+                h = (h + x) & 0xFFFFFFFFFFFFFFFF
+    return "%016x" % h
+
+
+def _has_subs(v):
+    b = os.path.splitext(v)[0]
+    return any(os.path.exists(f"{b}.{lang}.srt") for lang in ("no", "nb", "en")) or os.path.exists(b + ".srt")
+
+
+def undertekster(limit=5):
+    """Hent undertekster til videoer som mangler (OpenSubtitles – 5 nedlastinger i døgnet uten innlogging)."""
+    try:
+        k = json.load(open(SUBKEY))
+    except (OSError, ValueError):
+        return {"hentet": 0, "grunn": "mangler API-nøkkel"}
+    key = k.get("api_key")
+    if not key:
+        return {"hentet": 0, "grunn": "mangler API-nøkkel"}
+    hdr = {"Api-Key": key}
+    if k.get("bruker") and k.get("passord") and not k.get("token"):
+        try:
+            k["token"] = _http_json("https://api.opensubtitles.com/api/v1/login",
+                                    {"username": k["bruker"], "password": k["passord"]}, hdr).get("token")
+            write(SUBKEY, json.dumps(k), 0o600)
+        except Exception:  # noqa: BLE001
+            pass
+    if k.get("token"):
+        hdr["Authorization"] = "Bearer " + k["token"]
+    langs = conf().get("undertekst_spraak") or "no,en"
+    got, tried = 0, 0
+    done_p = VAR + "/undertekster-prøvd.json"
+    try:
+        prøvd = json.load(open(done_p))
+    except (OSError, ValueError):
+        prøvd = {}
+    for kind in ("Filmer", "Serier", "Nedlastninger"):
+        for v in _videos(f"{FELLES}/{kind}", 2000):
+            if got >= limit or tried >= limit * 4:
+                break
+            if _has_subs(v) or prøvd.get(v, 0) > time.time() - 7 * 86400:
+                continue
+            tried += 1
+            prøvd[v] = time.time()
+            try:
+                import urllib.parse
+                mh = _moviehash(v)
+                q = {"languages": langs, **({"moviehash": mh} if mh else {}),
+                     "query": classify(os.path.basename(v))[1] or os.path.basename(v)}
+                r = _http_json("https://api.opensubtitles.com/api/v1/subtitles?" + urllib.parse.urlencode(q), headers=hdr)
+                items = r.get("data") or []
+                if not items:
+                    continue
+                items.sort(key=lambda d: (langs.split(",").index(d["attributes"].get("language", "en"))
+                                          if d["attributes"].get("language") in langs.split(",") else 9,
+                                          not d["attributes"].get("moviehash_match"),
+                                          -int(d["attributes"].get("download_count") or 0)))
+                a = items[0]["attributes"]
+                fid = a["files"][0]["file_id"]
+                link = _http_json("https://api.opensubtitles.com/api/v1/download", {"file_id": fid}, hdr).get("link")
+                if link:
+                    lang = {"nb": "no"}.get(a.get("language"), a.get("language") or "no")
+                    _http_get(link, f"{os.path.splitext(v)[0]}.{lang}.srt", limit=2 * 1024 * 1024)
+                    got += 1
+            except Exception as ex:  # noqa: BLE001
+                if "406" in str(ex) or "429" in str(ex):
+                    break                                  # dagskvoten er brukt opp
+    write(done_p, json.dumps(prøvd), 0o644)
+    return {"hentet": got}
+
+
+def musikkliste():
+    base = f"{FELLES}/Musikk"
+    if not os.path.isdir(base):
+        return 0
+    songs = []
+    for dp, dns, fns in os.walk(base):
+        dns[:] = sorted(d for d in dns if not d.startswith("."))
+        for fn in sorted(fns):
+            if fn.lower().endswith((".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav", ".aac", ".wma")):
+                songs.append(os.path.relpath(os.path.join(dp, fn), base))
+    if songs:
+        write(base + "/Alle sanger.m3u", "#EXTM3U\n" + "\n".join(songs) + "\n", 0o666)
+    return len(songs)
+
+
 def papirkurv_rydd():
     dager = int(conf()["papirkurv_dager"])
     cut = time.time() - dager * 86400
@@ -736,10 +955,30 @@ def del_lag(share, rel, hours):
     return {"token": tok, "utloper": d[tok]["utloper"]}
 
 
+def del_fast(share, rel):
+    """Fast lenke til avspilling (samme lenke hver gang, så «fortsett der du slapp» kjenner igjen filmen)."""
+    import hmac
+    _root, full = _in_share(share, rel)
+    if not os.path.isfile(full):
+        raise ValueError("fant ikke fila")
+    sp = ETC + "/hemmelig"
+    if not os.path.exists(sp):
+        write(sp, secrets.token_hex(32), 0o600)
+    tok = "s" + hmac.new(open(sp).read().strip().encode(), full.encode(), "sha256").hexdigest()[:20]
+    d = _del_load()
+    now = time.time()
+    if tok not in d or d[tok]["utloper"] < now + 30 * 86400:
+        d = {k: v for k, v in d.items() if v["utloper"] > now}
+        d[tok] = {"sti": full, "navn": os.path.basename(full), "utloper": now + 365 * 86400, "laget": now,
+                  "hentet": d.get(tok, {}).get("hentet", 0), "fast": True}
+        write(DEL, json.dumps(d, ensure_ascii=False), 0o600)
+    return {"token": tok}
+
+
 def del_liste():
     now = time.time()
     return {"lenker": [{"token": k, "navn": v["navn"], "utloper": v["utloper"], "hentet": v.get("hentet", 0)}
-                       for k, v in _del_load().items() if v["utloper"] > now]}
+                       for k, v in _del_load().items() if v["utloper"] > now and not v.get("fast")]}
 
 
 def del_slett(tok):
@@ -796,9 +1035,33 @@ def main(a):
         save_conf(c)
         return out(apply())
     if cmd == "natt":
+        c = conf()
         n = papirkurv_rydd()
+        res = {"ok": True, "papirkurv_slettet": n}
+        for key, fn in (("plakater", plakater), ("undertekster", undertekster), ("musikkliste", musikkliste)):
+            if c.get(key):
+                try:
+                    res[key] = fn()
+                except Exception as ex:  # noqa: BLE001
+                    res[key] = f"feil: {ex}"
         plass()
-        return out({"ok": True, "papirkurv_slettet": n})
+        return out(res)
+    if cmd == "media":
+        return out(media_liste())
+    if cmd == "plakater":
+        return out({"laget": plakater(int(a[1]) if len(a) > 1 else 40)})
+    if cmd == "undertekster":
+        return out(undertekster(int(a[1]) if len(a) > 1 else 5))
+    if cmd == "undertekst-nøkkel":
+        d = json.loads(a[1])
+        write(SUBKEY, json.dumps({k: d[k] for k in ("api_key", "bruker", "passord") if d.get(k)}), 0o600)
+        return out({"ok": True})
+    if cmd == "undertekst-status":
+        try:
+            k = json.load(open(SUBKEY))
+        except (OSError, ValueError):
+            k = {}
+        return out({"nøkkel": bool(k.get("api_key")), "bruker": k.get("bruker", "")})
     if cmd == "tick":
         return out(tick())
     if cmd == "plass":
@@ -822,6 +1085,8 @@ def main(a):
         return out(vekk(a[1]))
     if cmd == "del-lag":
         return out(del_lag(a[1], a[2], a[3] if len(a) > 3 else 24))
+    if cmd == "del-fast":
+        return out(del_fast(a[1], a[2]))
     if cmd == "gjenopprett":
         return out(gjenopprett(a[1], a[2]))
     if cmd == "del-liste":

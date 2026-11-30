@@ -109,6 +109,9 @@ class NasPage(TabbedPage):
         self.funk_panel = nasfunk_ui.FunkPanel()
         self.funk_panel.open_nas = self.open_at
         self.box.append(self.funk_panel)
+        self.tab("film", "Film og serier")
+        self.media_panel = nasfunk_ui.MediaPanel()
+        self.box.append(self.media_panel)
         self.tab("kopi", "Sikkerhetskopi")
         self.backup_panel = nasfunk_ui.BackupPanel()
         self.backup_panel.open_nas = self.open_at
@@ -124,7 +127,7 @@ class NasPage(TabbedPage):
         self._loaded = False
 
     def set_control_enabled(self, enabled):
-        for name in ("styring", "torrent", "funksjoner"):
+        for name in ("styring", "torrent", "funksjoner", "film"):
             child = self.stack.get_child_by_name(name)
             if child is None:
                 continue
@@ -314,6 +317,13 @@ class NasPage(TabbedPage):
         meta.add_css_class("caption")
         b.append(meta)
         full = f"{self.path}/{it['name']}" if self.path else it["name"]
+        if not it["dir"] and self.share == "Felles" and it["name"].lower().endswith(
+                (".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".wmv", ".webm")):
+            pb_ = Gtk.Button(icon_name="media-playback-start-symbolic", valign=Gtk.Align.CENTER,
+                             tooltip_text=_t("Spill av i VLC – fortsetter der du slapp"))
+            pb_.add_css_class("flat")
+            pb_.connect("clicked", lambda *_a: self._play_video(full, it["name"]))
+            b.append(pb_)
         if not it["dir"]:
             for icon, tip, fn in (("document-open-symbolic", "Åpne", lambda: self._open(full)),
                                   ("folder-download-symbolic", "Last ned", lambda: self._download(full))):
@@ -383,6 +393,12 @@ class NasPage(TabbedPage):
         share, path = self.share, self.path
         self._ask(_t("Ny mappe"), _t("Navnet på mappa:"), "", _t("Lag"),
                   then=lambda n: n and self._do(lambda: N.mkdir(share, path, n)))
+
+    def _play_video(self, full, name):
+        import nasmedia
+        self.msg.set_label(_t("Starter VLC …"))
+        _bg(lambda: nasmedia.play(full, name.rsplit(".", 1)[0]),
+            lambda r: self.msg.set_label(("✗ " if isinstance(r, Exception) else "") + str(r)))
 
     def _share_link(self, full, name):
         import nasfunk

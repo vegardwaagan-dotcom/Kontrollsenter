@@ -757,6 +757,26 @@ public class MainActivity extends Activity {
             return (n != null && !n.isEmpty()) ? n : (Build.MANUFACTURER + " " + Build.MODEL);
         }
 
+        /** Spill av en film/episode fra NAS-en i VLC (eller annen videospiller) fra posisjonen (millisekunder). */
+        @JavascriptInterface
+        public void playVideo(String url, long posMs, String title) {
+            Uri u = Uri.parse(url);
+            if (!"http".equals(u.getScheme()) || !isLocal(u.getHost())) return;
+            Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "video/*")
+                    .putExtra("title", title == null ? "" : title).putExtra("position", posMs)
+                    .putExtra("from_start", posMs <= 0).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent vlc = new Intent(i).setPackage("org.videolan.vlc");
+            try {
+                startActivity(vlc);
+            } catch (Exception e) {
+                try {
+                    startActivity(Intent.createChooser(i, "Spill av med"));
+                } catch (Exception ignored) {
+                    // ingen videospiller
+                }
+            }
+        }
+
         /** Last ned et klipp/bilde fra PC-en til telefonen (Nedlastinger) – kan deles derfra. */
         @JavascriptInterface
         public void download(String url, String name) {

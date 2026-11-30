@@ -427,6 +427,37 @@ def run(win, cmd, args):
         atomic_io.write_json(p, d, indent=1, ensure_ascii=False)
         return f"✓ {os.path.basename(p)}: {args[1]} = {cur[keys[-1]]!r} (var {old!r}). Noen innstillinger trer i " \
                "kraft når siden åpnes på nytt eller Kontrollsenter startes på nytt."
+    if cmd == "nas" and args and args[0] in ("status", "plass", "disk", "finn", "logg", "torrent", "filmer", "fortsett"):
+        import nasfunk
+        sub, rest = args[0], " ".join(args[1:]).strip()
+        if sub == "status":
+            st = nasfunk.status()
+            return {k: st.get(k) for k in ("plass", "dlna", "papirkurv_b", "leggetid_aktiv", "omstart_trengs",
+                                            "sist_oppdatert")} | {"innstillinger": st.get("conf")}
+        if sub == "plass":
+            p = nasfunk.plass()
+            return {k: p.get(k) for k in ("total", "ledig", "delinger", "papirkurv")} | {
+                "største_mapper": (p.get("mapper") or [])[:15], "dubletter": (p.get("dubletter") or [])[:10]}
+        if sub == "disk":
+            return nasfunk.smart()
+        if sub == "finn":
+            if not rest:
+                return "bruk: ks nas finn <ord>"
+            return nasfunk.finn(rest)[:100]
+        if sub == "logg":
+            return nasfunk.logg(80)[:80]
+        if sub == "torrent":
+            import nastorrent
+            d = nastorrent.listing()
+            return {"torrenter": [{k: t.get(k) for k in ("name", "state", "percentDone", "rateDownload", "eta",
+                                                         "errorString", "hint")} for t in d.get("torrents", [])],
+                    "fart": d.get("stats")}
+        if sub == "filmer":
+            import nasmedia
+            return [{k: m.get(k) for k in ("type", "tittel", "aar", "beskrivelse")} for m in nasmedia.media()][:200]
+        if sub == "fortsett":
+            import nasmedia
+            return nasmedia.continue_list()
     if cmd == "nas":
         import lanupdate
         if not args:

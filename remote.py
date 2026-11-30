@@ -459,6 +459,14 @@ def do_action(win, a):
             if not fn:
                 raise ValueError("ukjent NAS-funksjon")
             return True, fn()
+        if do == "media_url":                               # fast lenke + posisjon til mobilens videospiller
+            import nasmedia
+            fil = str(a.get("fil") or "")
+            pos = (nasmedia.positions().get("Felles/" + fil) or {}).get("pos", 0) if a.get("fortsett", True) else 0
+            return True, json.dumps({"url": nasmedia.play_url(fil), "pos": pos})
+        if do == "media_play_pc":                           # spill av på PC-en (VLC)
+            import nasmedia
+            return True, nasmedia.play(str(a.get("fil") or ""), str(a.get("tittel") or "") or None)
         if do == "kopi_kjor":
             import pcbackup
             return True, pcbackup.run_job(str(a.get("id") or ""))
@@ -1515,7 +1523,7 @@ def _handler(remote):
                 if not self._auth():
                     return
                 if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents", "/api/nas/ts", "/api/nas/terminal",
-                         "/api/nas/funk", "/api/nas/kopi"):
+                         "/api/nas/funk", "/api/nas/kopi", "/api/nas/media"):
                     if (getattr(self, "device", None) or {}).get("role", "full") != "full":
                         return self._send(403, {"error": "denne enheten har begrenset tilgang"})
                     if p == "/api/nas/ctl":
@@ -1537,6 +1545,12 @@ def _handler(remote):
                         try:
                             r = fn()
                             return self._send(200, r if isinstance(r, dict) else {"items": r})
+                        except Exception as e:  # noqa: BLE001
+                            return self._send(502, {"error": str(e)})
+                    if p == "/api/nas/media":
+                        import nasmedia
+                        try:
+                            return self._send(200, {"media": nasmedia.media()})
                         except Exception as e:  # noqa: BLE001
                             return self._send(502, {"error": str(e)})
                     if p == "/api/nas/kopi":

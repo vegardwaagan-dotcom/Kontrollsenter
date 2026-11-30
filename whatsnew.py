@@ -13,6 +13,17 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.19", "Film og serier fra NAS-en", [
+            "Ny fane «Film og serier» (NAS-disken): plakatvegg med alle filmer og serier, handling på norsk, episoder og "
+            "søk – plakater og tekst hentes fra Wikipedia av NAS-en hver natt",
+            "«Fortsett der du slapp»: ▶ Spill av åpner VLC fra der du stoppet sist – også på en annen PC. «Fortsett å se» "
+            "øverst. ▶ finnes også på videofiler under Filer",
+            "Undertekster: legg inn en gratis OpenSubtitles-nøkkel, så henter NAS-en norske (ellers engelske) undertekster "
+            "om natta – VLC bruker dem av seg selv",
+            "Musikk: «Alle sanger.m3u» i Felles/Musikk lages om natta (spilles også på TV-en via DLNA)",
+            "Mobilappen: «🎬 Film» under NAS-funksjoner – spill av på mobilen (VLC, fra der du slapp) eller på PC-en",
+            "AI-chatten kan svare om NAS-en: plass, diskhelse, finn filer, hvem slettet hva, torrenter og filmer",
+        ]),
     ("1.0.18", "NAS-en kan mye mer + automatisk sikkerhetskopi av PC-mapper", [
             "Ny fane «Sikkerhetskopi» (NAS-disken): velg mapper på PC-en og hvor ofte (hver time, hver 6. time, hver "
             "dag eller hver uke) – kopieres til NAS-en av seg selv, bare endringer sendes, gamle versjoner tas vare på",

@@ -6,7 +6,7 @@
   const esc3 = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const hum = (n) => { const u = ["B", "kB", "MB", "GB", "TB"]; let i = 0; n = n || 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; };
   const ago = (t) => { if (!t) return "aldri"; const d = Date.now() / 1000 - t; return d < 90 ? "nå nettopp" : d < 5400 ? Math.round(d / 60) + " min siden" : d < 129600 ? Math.round(d / 3600) + " t siden" : new Date(t * 1000).toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
-  const tabs = [["finn", "🔎 Søk"], ["kurv", "🗑 Papirkurv"], ["hent", "⬇️ Last ned"], ["del", "🔗 Lenker"], ["plass", "📊 Plass"],
+  const tabs = [["film", "🎬 Film"], ["finn", "🔎 Søk"], ["kurv", "🗑 Papirkurv"], ["hent", "⬇️ Last ned"], ["del", "🔗 Lenker"], ["plass", "📊 Plass"],
     ["valg", "⚙️ Valg"], ["vekk", "⏻ Vekk PC"], ["logg", "📜 Logg"], ["kopi", "💾 Sikkerhetskopi"]];
   const card = document.createElement("div");
   card.className = "card full-only"; card.id = "c-nas-funk";
@@ -28,7 +28,37 @@
     body().innerHTML = '<p class="dim">Henter …</p>';
     try { await views[k](); } catch (e) { body().innerHTML = '<p class="dim">✗ ' + esc3(e.message) + "</p>"; }
   }
+  async function playMedia(fil, title, fromStart) {
+    const r = await act({ a: "nas", do: "media_url", fil, fortsett: !fromStart }, true);
+    if (!r || !r.ok) return toast("Feil: " + ((r && r.msg) || "ukjent"));
+    const j = JSON.parse(r.msg);
+    if (window.KS && KS.playVideo) KS.playVideo(j.url, (j.pos || 0) * 1000, title || "");
+    else window.open(j.url, "_blank");
+    toast("Åpner " + (title || "videoen") + (j.pos ? " fra " + Math.floor(j.pos / 60) + " min" : ""));
+  }
   const views = {
+    async film() {
+      const r = await api("/api/nas/media", undefined, 60000);
+      const list = r.media || [];
+      const poster = (m) => m.plakat ? `/api/nas/file?share=Felles&path=${encodeURIComponent(m.mappe + "/poster.jpg")}&k=${encodeURIComponent(token)}` : "";
+      const cont = list.filter((m) => m.fortsett).sort((a, b) => b.fortsett.t - a.fortsett.t).slice(0, 5);
+      body().innerHTML = (cont.length ? '<p class="dim">Fortsett å se</p>' + cont.map((m, i) => `<button class="primary small" data-c="${i}">▶ ${esc3(m.tittel)} · ${Math.floor(m.fortsett.pos / 60)} min</button>`).join(" ") : "") +
+        '<div class="nf-grid">' + list.map((m, i) => `<div class="nf-tile" data-m="${i}">${m.plakat ? `<img loading="lazy" src="${poster(m)}" alt="">` : '<div class="nf-noimg">🎬</div>'}<div class="small">${esc3(m.tittel)}${m.aar ? " (" + m.aar + ")" : ""}</div></div>`).join("") + "</div>" +
+        (list.length ? "" : '<p class="dim">Ingen filmer eller serier ennå (Felles/Filmer og Felles/Serier).</p>');
+      card.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { const m = cont[+b.dataset.c]; playMedia(m.fortsett.fil, m.tittel); });
+      card.querySelectorAll("[data-m]").forEach((d) => d.onclick = () => {
+        const m = list[+d.dataset.m];
+        body().innerHTML = `<button class="soft small" id="nf-back">‹ Tilbake</button><h3>${esc3(m.tittel)}${m.aar ? " (" + m.aar + ")" : ""}</h3>` +
+          (m.plakat ? `<img src="${poster(m)}" style="max-width:160px;float:right;margin:0 0 8px 8px;border-radius:8px" alt="">` : "") +
+          `<p>${esc3(m.beskrivelse || "Ingen beskrivelse ennå.")}</p>` +
+          (m.fortsett ? `<button class="primary small" id="nf-cont">▶ Fortsett (${Math.floor(m.fortsett.pos / 60)} min)</button>` : "") +
+          (m.filer || []).slice(0, 300).map((f, i) => `<div class="row between"><span class="small">${esc3(f.split("/").slice(2).join("/"))}</span><span><button class="soft small" data-p="${i}">▶ Mobil</button><button class="soft small" data-pc="${i}">🖥 PC</button></span></div>`).join("");
+        $f("#nf-back").onclick = () => show("film");
+        if (m.fortsett) $f("#nf-cont").onclick = () => playMedia(m.fortsett.fil, m.tittel);
+        card.querySelectorAll("[data-p]").forEach((b) => b.onclick = () => playMedia(m.filer[+b.dataset.p], m.tittel));
+        card.querySelectorAll("[data-pc]").forEach((b) => b.onclick = async () => { const x = await act({ a: "nas", do: "media_play_pc", fil: m.filer[+b.dataset.pc], tittel: m.tittel }, true); toast(x && x.ok ? x.msg : "Feil: " + ((x && x.msg) || "")); });
+      });
+    },
     async finn() {
       body().innerHTML = '<div class="row"><input id="nf-q" placeholder="Filnavn, f.eks. sommer 2024"><button class="primary small" id="nf-go">Søk</button></div><div id="nf-res"></div>';
       const go = async () => {

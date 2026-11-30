@@ -264,6 +264,8 @@ Du har full tilgang til Kontrollsenter med kommandoen «ks» i terminalen (kjør
   ks innstillinger / ks les <fil> / ks sett <fil> <nøkkel> <verdi>   innstillingsfilene
   ks diagnose                     hva er galt / hvorfor er PC-en treg
   ks systemsjekk                  kjør systemsjekken (retter vanlige feil)
+  ks nas status|plass|disk|finn <ord>|logg|torrent|filmer|fortsett   spørsmål om NAS-en (filer, plass, diskhelse,
+                                  hvem slettet hva, nedlastinger, filmer/serier og hvor langt brukeren har sett)
 Regler: Når brukeren spør hvor noe er, bruk «ks finn» og si «Side › Fane», og tilby «ks vis». Når brukeren ber deg
 endre noe, gjør det med ks og si hva du endret og hvor det kan endres tilbake. Spør før du slår av, starter på nytt
 eller sletter noe. Ikke vis nøkler eller passord."""
