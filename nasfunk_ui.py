@@ -500,6 +500,9 @@ class FunkPanel(Gtk.Box):
             body.append(row)
             if not s.get("koblet"):
                 return
+            sw_row, _sw = _switch("Sky-backup på (kjører hver natt)", conf.get("sky", False),
+                                  lambda v: self.setting(sky=v))
+            body.prepend(sw_row)
             body.append(_lbl(_t("Mapper som sendes:"), small=True))
             flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4)
             body.append(flow)
@@ -521,7 +524,7 @@ class FunkPanel(Gtk.Box):
             r2.append(sp)
             body.append(r2)
             r3 = Gtk.Box(spacing=8)
-            r3.append(_btn("Lagre", lambda: self.setting(sky=True, sky_kl=kl.get_text(), sky_fart_mbit=int(sp.get_value()),
+            r3.append(_btn("Lagre", lambda: self.setting(sky_kl=kl.get_text(), sky_fart_mbit=int(sp.get_value()),
                                                         sky_mapper=[m for m, cb in checks if cb.get_active()]),
                            "suggested-action"))
             r3.append(_btn("Kjør nå", lambda: self.do(nassky.run_now)))
@@ -996,3 +999,174 @@ class MediaPanel(Gtk.Box):
             "" if isinstance(r, Exception) else ("✓ API-nøkkel er lagt inn" + (f" ({r['bruker']})" if r.get("bruker") else "")
                                                  if r.get("nøkkel") else "Ingen API-nøkkel ennå – undertekster hentes ikke")))
         return c
+
+
+# ====================================================================== Skylagring (Dropbox, Google Drive, OneDrive)
+class SkyPanel(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        import skyfiles
+        c, i = _card("☁️ Skylagring", "Bla i Dropbox, Google Drive og OneDrive og last ned til PC-en (Nedlastinger › "
+                                     "Skylagring) eller rett til NAS-en (Felles/Nedlastninger).")
+        top = Gtk.Box(spacing=8)
+        self.acct = Gtk.DropDown.new(Gtk.StringList.new([]), None)
+        self.acct.connect("notify::selected", lambda *_: self._acct_changed())
+        top.append(self.acct)
+        self.types = list(skyfiles.TYPES)
+        self.add_dd = Gtk.DropDown.new(Gtk.StringList.new([skyfiles.TYPES[t] for t in self.types]), None)
+        top.append(self.add_dd)
+        top.append(_btn("＋ Koble til konto …", self._add, "suggested-action"))
+        self.rm_btn = _btn("Fjern konto", self._remove)
+        top.append(self.rm_btn)
+        i.append(top)
+        bar = Gtk.Box(spacing=6)
+        self.up = Gtk.Button(icon_name="go-up-symbolic", tooltip_text=_t("Opp én mappe"))
+        self.up.connect("clicked", lambda *_: self._go(self.path.rpartition("/")[0]))
+        bar.append(self.up)
+        self.where = _lbl(small=True)
+        self.where.set_hexpand(True)
+        bar.append(self.where)
+        bar.append(_btn("⬇ Hele mappa til PC", lambda: self._dl(self.path, True, False)))
+        bar.append(_btn("→ Hele mappa til NAS", lambda: self._dl(self.path, True, True)))
+        i.append(bar)
+        self.msg = _lbl(dim=True, small=True)
+        i.append(self.msg)
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.list.add_css_class("boxed-list")
+        self.list.connect("row-activated", lambda _l, r: getattr(r, "_act", lambda: None)())
+        i.append(self.list)
+        self.jobs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        i.append(self.jobs)
+        self.append(c)
+        self.accts, self.path, self._timer = [], "", 0
+        self.connect("map", lambda *_: self._load_accts())
+
+    def _load_accts(self, select=None):
+        import skyfiles
+
+        def done(r):
+            self.accts = [] if isinstance(r, Exception) else r
+            self.acct.set_model(Gtk.StringList.new([f"{a['label']} ({a['name']})" for a in self.accts]
+                                                   or [_t("Ingen kontoer ennå")]))
+            self.rm_btn.set_sensitive(bool(self.accts))
+            if select:
+                for n, a in enumerate(self.accts):
+                    if a["name"] == select:
+                        self.acct.set_selected(n)
+            self._acct_changed()
+        _bg(skyfiles.accounts, done)
+
+    def _cur(self):
+        n = self.acct.get_selected()
+        return self.accts[n]["name"] if 0 <= n < len(self.accts) else None
+
+    def _acct_changed(self):
+        self.path = ""
+        if self._cur():
+            self._go("")
+        else:
+            _clear(self.list)
+            self.where.set_label("")
+            self.msg.set_label(_t("Velg tjeneste til høyre og trykk «Koble til konto …» – du logger inn i nettleseren."))
+
+    def _go(self, path):
+        import skyfiles
+        acct = self._cur()
+        if not acct:
+            return
+        self.path = path
+        self.where.set_label("☁️ " + (self.accts[self.acct.get_selected()]["label"]) + (" › " + path.replace("/", " › ")
+                                                                                         if path else ""))
+        self.up.set_sensitive(bool(path))
+        self.msg.set_label(_t("Henter …"))
+
+        def done(r):
+            _clear(self.list)
+            if isinstance(r, Exception):
+                self.msg.set_label("✗ " + str(r))
+                return
+            self.msg.set_label("" if r else _t("Mappa er tom"))
+            for it in r:
+                self.list.append(self._row(it))
+        _bg(lambda: skyfiles.list_dir(acct, path), done)
+
+    def _row(self, it):
+        row = Gtk.ListBoxRow(activatable=it["dir"])
+        b = Gtk.Box(spacing=10, margin_top=6, margin_bottom=6, margin_start=10, margin_end=6)
+        b.append(Gtk.Image(icon_name="folder-symbolic" if it["dir"] else "text-x-generic-symbolic"))
+        name = Gtk.Label(label=it["name"], xalign=0, hexpand=True, ellipsize=3)
+        b.append(name)
+        meta = _lbl(("" if it["dir"] else NF.human(it["size"]) + "  ·  ") +
+                    (time.strftime("%d.%m.%Y", time.localtime(it["t"])) if it["t"] else ""), dim=True, small=True)
+        b.append(meta)
+        full = f"{self.path}/{it['name']}" if self.path else it["name"]
+        for lbl, nas in (("⬇ PC", False), ("→ NAS", True)):
+            bt = Gtk.Button(label=_t(lbl), valign=Gtk.Align.CENTER, tooltip_text=_t(
+                "Last ned til NAS-en (Felles/Nedlastninger)" if nas else "Last ned til PC-en (Nedlastinger › Skylagring)"))
+            bt.add_css_class("flat")
+            bt.connect("clicked", lambda *_a, f=full, d=it["dir"], n=nas: self._dl(f, d, n))
+            b.append(bt)
+        row.set_child(b)
+        if it["dir"]:
+            row._act = lambda: self._go(full)
+        return row
+
+    def _dl(self, path, is_dir, nas):
+        import skyfiles
+        acct = self._cur()
+        if not acct:
+            return
+        try:
+            (skyfiles.to_nas if nas else skyfiles.download)(acct, path, is_dir)
+        except (ValueError, RuntimeError) as e:
+            self.msg.set_label("✗ " + str(e))
+            return
+        self._draw_jobs()
+        if not self._timer:
+            self._timer = GLib.timeout_add_seconds(2, self._tick)
+
+    def _tick(self):
+        import skyfiles
+        self._draw_jobs()
+        if not any(not j["ferdig"] for j in skyfiles.jobs()):
+            self._timer = 0
+            return False
+        return True
+
+    def _draw_jobs(self):
+        import skyfiles
+        _clear(self.jobs)
+        for j in skyfiles.jobs()[:6]:
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            state = ("⏳ " if not j["ferdig"] else "✓ " if j["ok"] else "✗ ") + j["navn"] + "  ·  " + str(j["msg"])
+            lb = _lbl(state, small=True, sel=True)
+            box.append(lb)
+            if not j["ferdig"]:
+                box.append(Gtk.ProgressBar(fraction=j.get("pct", 0) / 100))
+            self.jobs.append(box)
+
+    def _add(self):
+        import skyfiles
+        typ = self.types[self.add_dd.get_selected()]
+
+        def done(r):
+            GLib.idle_add(lambda: (self.msg.set_label(("✗ " if isinstance(r, Exception) else "") + str(r)),
+                                   self._load_accts(), False)[2])
+        try:
+            self.msg.set_label(skyfiles.add_account(typ, on_done=done))
+        except Exception as e:  # noqa: BLE001
+            self.msg.set_label("✗ " + str(e))
+
+    def _remove(self):
+        import skyfiles
+        acct = self._cur()
+        if not acct:
+            return
+        dlg = Adw.AlertDialog(heading=_t("Fjerne kontoen?"),
+                              body=_t("Kontoen fjernes fra Kontrollsenter. Filene i skyen røres ikke."))
+        dlg.add_response("cancel", _t("Avbryt"))
+        dlg.add_response("ok", _t("Fjern"))
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.connect("response", lambda _d, r: r == "ok" and (self.msg.set_label(skyfiles.remove_account(acct)),
+                                                             self._load_accts()))
+        dlg.present(self.get_root())

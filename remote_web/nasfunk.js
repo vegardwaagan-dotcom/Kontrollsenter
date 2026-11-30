@@ -6,7 +6,7 @@
   const esc3 = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const hum = (n) => { const u = ["B", "kB", "MB", "GB", "TB"]; let i = 0; n = n || 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; };
   const ago = (t) => { if (!t) return "aldri"; const d = Date.now() / 1000 - t; return d < 90 ? "nå nettopp" : d < 5400 ? Math.round(d / 60) + " min siden" : d < 129600 ? Math.round(d / 3600) + " t siden" : new Date(t * 1000).toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
-  const tabs = [["film", "🎬 Film"], ["bilder", "📷 Bilder"], ["finn", "🔎 Søk"], ["kurv", "🗑 Papirkurv"], ["hent", "⬇️ Last ned"], ["del", "🔗 Lenker"], ["plass", "📊 Plass"],
+  const tabs = [["film", "🎬 Film"], ["bilder", "📷 Bilder"], ["sky", "☁️ Sky"], ["finn", "🔎 Søk"], ["kurv", "🗑 Papirkurv"], ["hent", "⬇️ Last ned"], ["del", "🔗 Lenker"], ["plass", "📊 Plass"],
     ["valg", "⚙️ Valg"], ["vekk", "⏻ Vekk PC"], ["logg", "📜 Logg"], ["kopi", "💾 Sikkerhetskopi"]];
   const card = document.createElement("div");
   card.className = "card full-only"; card.id = "c-nas-funk";
@@ -36,7 +36,35 @@
     else window.open(j.url, "_blank");
     toast("Åpner " + (title || "videoen") + (j.pos ? " fra " + Math.floor(j.pos / 60) + " min" : ""));
   }
+  let skyAcct = "", skyPath = "";
   const views = {
+    async sky(acct, path) {
+      if (typeof acct === "string") { skyAcct = acct; skyPath = path || ""; }
+      const q = skyAcct ? "?acct=" + encodeURIComponent(skyAcct) + "&path=" + encodeURIComponent(skyPath) : "";
+      const r = await api("/api/sky/list" + q, undefined, 120000);
+      const acs = r.accounts || [];
+      if (!skyAcct && acs.length) return views.sky(acs[0].name, "");
+      const furl = (p) => `${location.origin}/api/sky/file?acct=${encodeURIComponent(skyAcct)}&path=${encodeURIComponent(p)}&k=${encodeURIComponent(token)}`;
+      const items = r.items || [];
+      body().innerHTML = (acs.length ? `<div class="row"><select id="nf-acct">${acs.map((a) => `<option value="${esc3(a.name)}"${a.name === skyAcct ? " selected" : ""}>${esc3(a.label)} (${esc3(a.name)})</option>`).join("")}</select>` +
+          (skyPath ? '<button class="soft small" id="nf-skyup">‹ Opp</button>' : "") + `</div><p class="dim">☁️ ${esc3(skyPath || "/")}</p>` +
+          (skyPath ? `<button class="soft small" data-sn="${esc3(skyPath)}" data-dir="1">→ Hele mappa til NAS</button>` : "") +
+          items.map((it, i) => `<div class="row between"><span>${it.dir ? `<a href="#" data-open="${i}">📁 ${esc3(it.name)}</a>` : "📄 " + esc3(it.name) + ` <small class="dim">${hum(it.size)}</small>`}</span><span>` +
+            (it.dir ? "" : `<button class="soft small" data-ph="${i}">⬇ Telefon</button>`) + `<button class="soft small" data-sn="${esc3((skyPath ? skyPath + "/" : "") + it.name)}"${it.dir ? ' data-dir="1"' : ""}>→ NAS</button></span></div>`).join("")
+        : '<p class="dim">Ingen skykontoer ennå. Koble til Dropbox, Google Drive eller OneDrive på PC-en: NAS-disken › Skylagring.</p>') +
+        ((r.jobs || []).length ? '<p class="dim">Pågår / ferdig:</p>' + r.jobs.slice(0, 5).map((j) => `<div class="small">${j.ferdig ? (j.ok ? "✓" : "✗") : "⏳ " + (j.pct || 0) + " %"} ${esc3(j.navn)} · ${esc3(j.msg)}</div>`).join("") : "");
+      const sel = $f("#nf-acct"); if (sel) sel.onchange = () => views.sky(sel.value, "");
+      const up = $f("#nf-skyup"); if (up) up.onclick = () => views.sky(skyAcct, skyPath.split("/").slice(0, -1).join("/"));
+      card.querySelectorAll("[data-open]").forEach((a) => a.onclick = (e) => { e.preventDefault(); views.sky(skyAcct, (skyPath ? skyPath + "/" : "") + items[+a.dataset.open].name); });
+      card.querySelectorAll("[data-ph]").forEach((b) => b.onclick = () => {
+        const it = items[+b.dataset.ph], p = (skyPath ? skyPath + "/" : "") + it.name;
+        if (window.KS && KS.download) { KS.download(furl(p), it.name); toast("Lastes ned til telefonen: " + it.name); } else window.open(furl(p), "_blank");
+      });
+      card.querySelectorAll("[data-sn]").forEach((b) => b.onclick = async () => {
+        const x = await act({ a: "nas", do: "sky_dl", acct: skyAcct, path: b.dataset.sn, dir: !!b.dataset.dir, nas: true }, true);
+        toast(x && x.ok ? x.msg : "Feil: " + ((x && x.msg) || "")); setTimeout(() => cur === "sky" && views.sky(skyAcct, skyPath), 4000);
+      });
+    },
     async bilder(sti) {
       sti = typeof sti === "string" ? sti : "Bilder/Familie";
       let ctl = "";
@@ -143,7 +171,7 @@
         sw("skilpadde_tidsplan", "🐢 Skilpaddefart") + `<div class="row">fra ${tm("skilpadde_fra")} til ${tm("skilpadde_til")}</div>` +
         sw("leggetid", "🌙 Leggetid" + (st.leggetid_aktiv ? " (stengt nå)" : "")) + `<div class="row">fra ${tm("leggetid_fra")} til ${tm("leggetid_til")}</div>` +
         `<input id="nf-ips" placeholder="IP-adresser som stenges ute, med mellomrom" value="${esc3((c.leggetid_ip || []).join(" "))}">` +
-        sw("auto_oppdater", "🔄 Debian-oppdateringer om natta") + sw("ukesrapport", "📬 Ukesrapport søndag") +
+        sw("sky", "☁️ Sky-backup hver natt") + sw("auto_oppdater", "🔄 Debian-oppdateringer om natta") + sw("ukesrapport", "📬 Ukesrapport søndag") +
         '<button class="primary small" id="nf-save">Lagre</button><div id="nf-sky" class="small dim">☁️ Sky-backup: henter …</div>';
       get("sky").then((s) => { const l = s.sist || {}; $f("#nf-sky").innerHTML = "☁️ Sky-backup: " + (s.koblet ? "koblet til " + esc3(s.type) + (l.slutt ? " · sist " + ago(l.slutt) + (l.ok ? " ✓" : " ✗") : "") + ' <button class="soft small" id="nf-skyrun">Kjør nå</button>' : "ikke satt opp (gjøres på PC-en: NAS-disken › Funksjoner)"); const b = $f("#nf-skyrun"); if (b) b.onclick = () => doF("sky_kjor"); }).catch(() => {});
       $f("#nf-save").onclick = async () => {

@@ -112,6 +112,8 @@ class NasPage(TabbedPage):
         self.tab("film", "Film og serier")
         self.media_panel = nasfunk_ui.MediaPanel()
         self.box.append(self.media_panel)
+        self.tab("sky", "Skylagring")
+        self.box.append(nasfunk_ui.SkyPanel())
         self.tab("kopi", "Sikkerhetskopi")
         self.backup_panel = nasfunk_ui.BackupPanel()
         self.backup_panel.open_nas = self.open_at

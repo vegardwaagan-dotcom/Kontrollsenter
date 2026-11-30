@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.22", "Last ned fra Dropbox, Google Drive og OneDrive", [
+            "Ny fane «Skylagring» (NAS-disken): koble til Dropbox, Google Drive og OneDrive (flere kontoer går fint), "
+            "bla i filene og last ned filer eller hele mapper til PC-en (Nedlastinger › Skylagring) eller rett til NAS-en",
+            "Mobilappen: «☁️ Sky» under NAS-funksjoner – last ned til telefonen eller send rett til NAS-en",
+            "Sky-backup har fått av/på-bryter (PC og mobil)",
+        ]),
     ("1.0.21", "Raskere og stabil kontakt med NAS-en", [
             "Rettet: «Fikk ikke kontakt med NAS-en … port 22 timed out» i Funksjoner – Kontrollsenter bruker nå én felles "
             "forbindelse til NAS-en i stedet for mange samtidige (hvert kall går ca. 50 ganger raskere)",

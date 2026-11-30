@@ -468,6 +468,11 @@ def do_action(win, a):
         if do == "media_play_pc":                           # spill av på PC-en (VLC)
             import nasmedia
             return True, nasmedia.play(str(a.get("fil") or ""), str(a.get("tittel") or "") or None)
+        if do == "sky_dl":                                  # fra skyen til NAS-en eller PC-en
+            import skyfiles
+            fn = skyfiles.to_nas if a.get("nas", True) else skyfiles.download
+            fn(str(a.get("acct") or ""), str(a.get("path") or ""), bool(a.get("dir")))
+            return True, "Starter – følg med i lista" if a.get("nas", True) else "Lastes ned til PC-en"
         if do == "kopi_kjor":
             import pcbackup
             return True, pcbackup.run_job(str(a.get("id") or ""))
@@ -1468,6 +1473,21 @@ def _handler(remote):
                         data = f.read()
                     return self._send(200, data, mimetypes.guess_type(fp)[0] or
                                       "application/octet-stream")
+                if p == "/api/sky/file":                 # fil fra Dropbox/Google Drive/OneDrive til mobilen (via PC-en)
+                    q = parse_qs(u.query)
+                    dev = remote.check((q.get("k") or [""])[0])
+                    if not dev:
+                        return self._send(401, {"error": "ikke paret"})
+                    if dev.get("role", "full") != "full":
+                        return self._send(403, {"error": "denne enheten har begrenset tilgang"})
+                    import skyfiles
+                    try:
+                        fp = skyfiles.fetch((q.get("acct") or [""])[0], (q.get("path") or [""])[0])
+                    except ValueError as e:
+                        return self._send(400, {"error": str(e)})
+                    except Exception as e:  # noqa: BLE001
+                        return self._send(502, {"error": str(e)})
+                    return self._file(fp)
                 if p == "/api/nas/file":                 # NAS-fil til mobilen (nøkkel i adressen – for nedlasting)
                     q = parse_qs(u.query)
                     dev = remote.check((q.get("k") or [""])[0])
@@ -1524,7 +1544,7 @@ def _handler(remote):
                 if not self._auth():
                     return
                 if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents", "/api/nas/ts", "/api/nas/terminal",
-                         "/api/nas/funk", "/api/nas/kopi", "/api/nas/media"):
+                         "/api/nas/funk", "/api/nas/kopi", "/api/nas/media", "/api/sky/list"):
                     if (getattr(self, "device", None) or {}).get("role", "full") != "full":
                         return self._send(403, {"error": "denne enheten har begrenset tilgang"})
                     if p == "/api/nas/ctl":
@@ -1547,6 +1567,16 @@ def _handler(remote):
                         try:
                             r = fn()
                             return self._send(200, r if isinstance(r, dict) else {"items": r})
+                        except Exception as e:  # noqa: BLE001
+                            return self._send(502, {"error": str(e)})
+                    if p == "/api/sky/list":
+                        import skyfiles
+                        q = parse_qs(u.query)
+                        try:
+                            acct = (q.get("acct") or [""])[0]
+                            return self._send(200, {"accounts": skyfiles.accounts(), "jobs": skyfiles.jobs(),
+                                                    "items": skyfiles.list_dir(acct, (q.get("path") or [""])[0])
+                                                    if acct else []})
                         except Exception as e:  # noqa: BLE001
                             return self._send(502, {"error": str(e)})
                     if p == "/api/nas/media":
