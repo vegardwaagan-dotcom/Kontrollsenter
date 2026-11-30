@@ -13,6 +13,11 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.23", "Skylagring: fremdrift og raskere nedlasting", [
+            "Rettet: nedlasting fra skyen sto på 0 % – nå vises prosent, antall filer og fart underveis",
+            "Raskere med mange små filer (Google Drive): 8 filer om gangen og rask listing",
+            "Ny «Stopp»-knapp på nedlastinger som pågår (PC og mobil), og lista oppdateres av seg selv på mobilen",
+        ]),
     ("1.0.22", "Last ned fra Dropbox, Google Drive og OneDrive", [
             "Ny fane «Skylagring» (NAS-disken): koble til Dropbox, Google Drive og OneDrive (flere kontoer går fint), "
             "bla i filene og last ned filer eller hele mapper til PC-en (Nedlastinger › Skylagring) eller rett til NAS-en",

@@ -173,18 +173,27 @@ def _job(label, fn):
 
 
 def _copy(job, src, dest, is_dir):
-    args = ["copy" if is_dir else "copyto", src, dest, "--stats", "2s", "--stats-one-line", "-v", "--transfers", "4"]
+    args = ["copy" if is_dir else "copyto", src, dest, "--stats", "2s", "--stats-one-line", "-v",
+            "--transfers", "8", "--checkers", "16", "--fast-list", "--drive-acknowledge-abuse"]
     p = subprocess.Popen([_rc(), "--config", CONF, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          **_KW)
-    tail = []
+    job["proc"] = p
+    tail, files = [], 0
     for ln in p.stdout:
-        tail = (tail + [ln.strip()])[-5:]
-        m = re.search(r"(\d+)%", ln)
-        if m and "Transferred" in ln:
-            job["pct"] = int(m.group(1))
-            job["msg"] = re.sub(r"^.*?Transferred:\s*", "", ln.strip())[:120]
+        ln = ln.strip()
+        tail = (tail + [ln])[-5:]
+        if "Copied (" in ln or ": Copied" in ln:
+            files += 1
+        m = re.search(r"([\d.]+\s*\w*B) / ([\d.]+\s*\w*B), (\d+)%(?:, ([^,]+/s))?", ln)
+        if m:                                          # «1.2 MiB / 7.5 MiB, 16%, 120 KiB/s, ETA 50s»
+            job["pct"] = int(m.group(3))
+            job["msg"] = f"{files} filer · {m.group(1)} av {m.group(2)}" + (f" · {m.group(4)}" if m.group(4) else "")
+        elif files and "%" not in job.get("msg", ""):
+            job["msg"] = f"{files} filer hentet …"
+    job.pop("proc", None)
     if p.wait() != 0:
-        raise RuntimeError(next((t for t in reversed(tail) if "ERROR" in t), tail[-1] if tail else "feilet")[-200:])
+        err = next((t for t in reversed(tail) if "ERROR" in t), tail[-1] if tail else "feilet")
+        raise RuntimeError(re.sub(r"^\S+ \S+ ERROR\s*:\s*", "", err)[-200:])
 
 
 def download(acct, path, is_dir=False):
@@ -236,4 +245,11 @@ def _tmp_root():
 
 
 def jobs():
-    return sorted(JOBS.values(), key=lambda j: -j["t"])[:20]
+    return [{k: v for k, v in j.items() if k != "proc"} for j in sorted(JOBS.values(), key=lambda j: -j["t"])[:20]]
+
+
+def stop(jid):
+    j = JOBS.get(jid)
+    if j and j.get("proc"):
+        j["proc"].terminate()
+    return "Stoppet"

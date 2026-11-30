@@ -52,8 +52,10 @@
           items.map((it, i) => `<div class="row between"><span>${it.dir ? `<a href="#" data-open="${i}">📁 ${esc3(it.name)}</a>` : "📄 " + esc3(it.name) + ` <small class="dim">${hum(it.size)}</small>`}</span><span>` +
             (it.dir ? "" : `<button class="soft small" data-ph="${i}">⬇ Telefon</button>`) + `<button class="soft small" data-sn="${esc3((skyPath ? skyPath + "/" : "") + it.name)}"${it.dir ? ' data-dir="1"' : ""}>→ NAS</button></span></div>`).join("")
         : '<p class="dim">Ingen skykontoer ennå. Koble til Dropbox, Google Drive eller OneDrive på PC-en: NAS-disken › Skylagring.</p>') +
-        ((r.jobs || []).length ? '<p class="dim">Pågår / ferdig:</p>' + r.jobs.slice(0, 5).map((j) => `<div class="small">${j.ferdig ? (j.ok ? "✓" : "✗") : "⏳ " + (j.pct || 0) + " %"} ${esc3(j.navn)} · ${esc3(j.msg)}</div>`).join("") : "");
+        ((r.jobs || []).length ? '<p class="dim">Pågår / ferdig:</p>' + r.jobs.slice(0, 5).map((j) => `<div class="small">${j.ferdig ? (j.ok ? "✓" : "✗") : "⏳ " + (j.pct || 0) + " %"} ${esc3(j.navn)} · ${esc3(j.msg)}${j.ferdig ? "" : ` <button class="soft small" data-stop="${esc3(j.id)}">Stopp</button>`}</div>`).join("") : "");
       const sel = $f("#nf-acct"); if (sel) sel.onchange = () => views.sky(sel.value, "");
+      card.querySelectorAll("[data-stop]").forEach((b) => b.onclick = async () => { await act({ a: "nas", do: "sky_stopp", id: b.dataset.stop }, true); views.sky(skyAcct, skyPath); });
+      if ((r.jobs || []).some((j) => !j.ferdig)) setTimeout(() => cur === "sky" && views.sky(skyAcct, skyPath), 3000);
       const up = $f("#nf-skyup"); if (up) up.onclick = () => views.sky(skyAcct, skyPath.split("/").slice(0, -1).join("/"));
       card.querySelectorAll("[data-open]").forEach((a) => a.onclick = (e) => { e.preventDefault(); views.sky(skyAcct, (skyPath ? skyPath + "/" : "") + items[+a.dataset.open].name); });
       card.querySelectorAll("[data-ph]").forEach((b) => b.onclick = () => {

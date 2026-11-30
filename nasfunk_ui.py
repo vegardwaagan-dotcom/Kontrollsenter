@@ -1139,8 +1139,13 @@ class SkyPanel(Gtk.Box):
         for j in skyfiles.jobs()[:6]:
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             state = ("⏳ " if not j["ferdig"] else "✓ " if j["ok"] else "✗ ") + j["navn"] + "  ·  " + str(j["msg"])
+            top = Gtk.Box(spacing=6)
             lb = _lbl(state, small=True, sel=True)
-            box.append(lb)
+            lb.set_hexpand(True)
+            top.append(lb)
+            if not j["ferdig"]:
+                top.append(_btn("Stopp", lambda jid=j["id"]: (skyfiles.stop(jid), self._draw_jobs())))
+            box.append(top)
             if not j["ferdig"]:
                 box.append(Gtk.ProgressBar(fraction=j.get("pct", 0) / 100))
             self.jobs.append(box)
