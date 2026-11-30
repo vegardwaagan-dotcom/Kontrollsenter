@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.28", "Venner: tydelig når Tailscale-deling mangler", [
+            "Når vennens PC ikke er delt med deg i Tailscale, står det nå akkurat det (før: bare «svarer ikke») – også i "
+            "mobilappen",
+            "Ny knapp «Del PC-en i Tailscale …» med forklaring: bor dere i hvert deres hus, må begge dele PC-en sin",
+            "Rettet: vennens hjemme-IP (ofte samme 192.168.1.x som ditt eget nett) ble prøvd først og kunne treffe en annen "
+            "enhet hjemme hos deg – nå prøves Tailscale først",
+        ]),
     ("1.0.27", "Venner utenfor hjemmet forsvinner ikke lenger", [
             "Rettet: en venn utenfor hjemmet kunne forsvinne fra lista etter en stund (f.eks. når PC-en var travel i et "
             "spill) – vennen blir nå stående, og et kort utfall vises ikke",

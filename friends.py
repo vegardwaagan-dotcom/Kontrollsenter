@@ -162,10 +162,11 @@ def addrs(f):
     except Exception:  # noqa: BLE001
         pass
     lan = [a for a in f.get("alt") or [] if a.startswith(("192.168.", "10.", "172."))]
+    rest = [f.get("addr")] + [a for a in f.get("alt") or [] if a not in out and a not in lan]
+    out += sorted((a for a in rest if a), key=lambda a: (not re.fullmatch(r"[\d.]+", a), a))   # IP-er før navn
+    # vennens hjemme-IP til slutt: mange hjem bruker 192.168.1.x, så den kan peke på en helt annen enhet her
     mine = [x.rsplit(".", 1)[0] for x in _lan_ips()]
     out += [a for a in lan if a.rsplit(".", 1)[0] in mine]
-    rest = [f.get("addr")] + [a for a in f.get("alt") or [] if a not in out]
-    out += sorted((a for a in rest if a), key=lambda a: (not re.fullmatch(r"[\d.]+", a), a))   # IP-er før navn
     seen = []
     for a in out:
         if a and a not in seen:
@@ -324,6 +325,27 @@ def _hw():
 # --------------------------------------------------------------------------
 # Vennenes PC-er (henter /api/friend fra hver venn)
 # --------------------------------------------------------------------------
+_PEERS = {"t": 0, "v": None}
+
+
+def ts_peers():
+    """Tailscale-IP-ene til maskinene jeg når (egne og delt med meg). None hvis Tailscale ikke svarer."""
+    if time.time() - _PEERS["t"] < 60:
+        return _PEERS["v"]
+    exe = "tailscale"
+    if IS_WIN:
+        p = os.path.expandvars(r"%ProgramFiles%\Tailscale\tailscale.exe")
+        exe = p if os.path.exists(p) else exe
+    try:
+        d = json.loads(subprocess.run([exe, "status", "--json"], capture_output=True, text=True, timeout=8,
+                                      **({"creationflags": 0x08000000} if IS_WIN else {})).stdout)
+        v = {ip for p in (d.get("Peer") or {}).values() for ip in p.get("TailscaleIPs") or []}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        v = None
+    _PEERS.update(t=time.time(), v=v)
+    return v
+
+
 def _resolves(host, timeout=2.0):
     if re.fullmatch(r"[\d.]+", host or ""):
         return True
@@ -358,10 +380,17 @@ def fetch_one(f, timeout=5):
                 break
             except urllib.error.HTTPError as e:            # svarte, men sa nei (feil kode / deling av)
                 err = e
+                if a.startswith(("192.168.", "10.", "172.")) and a != f.get("addr"):
+                    continue                              # kan være en annen enhet på mitt eget hjemmenett
                 break
             except Exception as e:  # noqa: BLE001
                 err = e
         if d is None:
+            ts = [a for a in [f.get("addr")] + (f.get("alt") or []) if a and a.startswith("100.")]
+            peers = ts_peers()
+            if ts and peers is not None and not any(a in peers for a in ts):
+                raise RuntimeError("ikke delt med deg i Tailscale – dere må dele maskinene med hverandre (Machines › "
+                                   "⋯ › Share)")
             raise err or RuntimeError("svarer ikke")
         d["online"] = True
         d["_seen"] = time.time()
@@ -371,7 +400,7 @@ def fetch_one(f, timeout=5):
             return old                                    # kort utfall (f.eks. PC-en er travel i et spill) – vis som før
         d = {**{k: v for k, v in old.items() if k in ("model", "os", "cpu", "gpu", "ram", "board", "name")},
              "online": False, "error": "svarer ikke" if "timed out" in str(e) or "refused" in str(e) or
-             "Errno" in str(e) else str(e)[:80], "_seen": old.get("_seen")}
+             "Errno" in str(e) else str(e)[:160], "_seen": old.get("_seen")}
     d["friend"] = f["name"]
     d["addr"] = f["addr"]
     with _LOCK:

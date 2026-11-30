@@ -213,6 +213,10 @@ class FriendsPage(Gtk.ScrolledWindow):
         self.ts_lab = Gtk.Label(xalign=0, wrap=True)
         self.ts_lab.add_css_class("ks-sub")
         i.append(self.ts_lab)
+        tsb = Gtk.Button(label=_t("Del PC-en i Tailscale …"), halign=Gtk.Align.START)
+        tsb.connect("clicked", lambda *_: Gtk.UriLauncher(uri="https://login.tailscale.com/admin/machines").launch(
+            self.get_root(), None, None, None))
+        i.append(tsb)
         box.append(c)
         self._show_invite()
         self.refresh()
@@ -233,8 +237,10 @@ class FriendsPage(Gtk.ScrolledWindow):
                                          "slå det på under Innstillinger → Mobil, og del maskinen med vennen i "
                                          "Tailscale («Share»)."))
             else:
-                self.ts_lab.set_label(_t("Tailscale: {a}. Del maskinen med vennen i Tailscale (Machines → Share), "
-                                         "så kan PC-en deres nå din.").format(a=t["dns"] or t["ip"]))
+                self.ts_lab.set_label(_t("Tailscale: {a}. Bor dere i hvert deres hus, må BEGGE dele PC-en sin med den "
+                                         "andre i Tailscale: trykk «Del PC-en i Tailscale», finn PC-en din, ⋯ › Share › "
+                                         "kopier lenken og send den til vennen. Vennen gjør det samme og sender deg sin "
+                                         "lenke. Åpne lenken og godta – så ser dere hverandre.").format(a=t["ip"] or t["dns"]))
             return False
         threading.Thread(target=work, daemon=True).start()
 

@@ -658,7 +658,8 @@ async function loadFriends() {
     ].map(([k, v]) => '<div class="row between"><span class="dim">' + k + '</span><b>' + esc(String(v)) + '</b></div>').join("") + '</div>' : "";
     return '<div class="fr" data-fr="' + esc(f.addr) + '"><div class="row between"><b>' + (f.online ? "🟢 " : "⚫ ") + esc(f.friend)
       + '</b><span class="dim small">' + (f.online ? [f.cpu_t != null ? "CPU " + Math.round(f.cpu_t) + "°" : "", f.gpu_t != null ? "GPU " + Math.round(f.gpu_t) + "°" : ""].filter(Boolean).join(" · ") : "av") + '</span></div>'
-      + (f.online && f.game ? '<div class="small">🎮 ' + esc(f.game) + '</div>' : "") + det + '</div>';
+      + (f.online && f.game ? '<div class="small">🎮 ' + esc(f.game) + '</div>' : "")
+      + (!f.online && f.error && f.error !== "svarer ikke" ? '<div class="small dim">⚠ ' + esc(f.error) + '</div>' : "") + det + '</div>';
   }).join("") : '<p class="dim small">Ingen venner ennå – lim inn en invitasjon fra en venn.</p>';
   $$("[data-fr]").forEach((el) => (el.onclick = () => { frOpen = frOpen === el.dataset.fr ? null : el.dataset.fr; loadFriends(); }));
   $("#fr-add").onclick = async () => { const r = await act({ a: "friend", do: "add", invite: $("#fr-inv").value }); $("#fr-msg").textContent = (r && r.msg) || ""; $("#fr-inv").value = ""; loadFriends(); };
