@@ -268,7 +268,16 @@ function renderSecond(s) {
     big("CPU-last", Math.round((s.cpu && s.cpu.load) || 0) + " %"), big("GPU-last", Math.round((s.gpu && s.gpu.util) || 0) + " %"),
     big("Strøm", (s.watts || 0) + " W"), big("Klokka", new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })));
   $("#second-grid").innerHTML = g.join("");
+  secondCols();
 }
+// jevne rader: kolonnene tilpasses antall tall og om telefonen står eller ligger (ingen tomme hull)
+function secondCols() {
+  const grid = $("#second-grid"); if (!grid) return;
+  const n = grid.children.length, land = innerWidth > innerHeight;
+  const cols = !land ? 2 : n <= 3 ? n : n <= 6 ? 3 : n <= 8 ? 4 : 5;
+  grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+}
+addEventListener("resize", () => { if (!$("#second").hidden) secondCols(); });
 
 // ---------- tidslinje og varsler mens appen er åpen (21, 1) ----------
 let evSince = pref("ev_since", 0), evFirst = true;

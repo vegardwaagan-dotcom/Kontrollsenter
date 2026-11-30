@@ -244,7 +244,8 @@ def _transmission(c):
             "alt-speed-time-begin": hm(c["skilpadde_fra"]), "alt-speed-time-end": hm(c["skilpadde_til"]),
             "alt-speed-time-day": 127,
             "script-torrent-done-enabled": bool(c["torrent_sorter"]),
-            "script-torrent-done-filename": "/usr/local/sbin/ks-nas-torrent-ferdig"}
+            "script-torrent-done-filename": "/usr/local/sbin/ks-nas-torrent-ferdig",
+            "umask": 0}                     # filene skal kunne slettes og endres fra Felles (gjest), som resten av Felles
     if all(d.get(k) == v for k, v in want.items()):
         return "transmission ok"
     sh(["systemctl", "stop", "transmission-daemon"])
@@ -1023,7 +1024,7 @@ def hent(url, folder=None):
     meta = {"id": jid, "url": url, "mappe": dest, "t": time.time()}
     write(f"{VAR}/hent/{jid}.json", json.dumps(meta, ensure_ascii=False))
     r = sh(["systemd-run", f"--unit=ks-hent-{jid}", "--collect", "-p", "Nice=15", "-p", "IOSchedulingClass=idle",
-            "-p", "User=debian-transmission", "-p", "UMask=0002", "--", "/usr/bin/wget", "-c", "--content-disposition", "--trust-server-names",
+            "-p", "User=debian-transmission", "-p", "UMask=0000", "--", "/usr/bin/wget", "-c", "--content-disposition", "--trust-server-names",
             "--progress=dot:mega", "-o", log, "-P", dest, url])
     if not os.stat(dest).st_mode & 0o002:                  # wget kjører som torrent-brukeren – mappa må være skrivbar
         os.chmod(dest, os.stat(dest).st_mode | 0o777)

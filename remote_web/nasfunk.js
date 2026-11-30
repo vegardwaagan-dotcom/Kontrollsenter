@@ -10,7 +10,7 @@
     ["valg", "⚙️ Valg"], ["vekk", "⏻ Vekk PC"], ["logg", "📜 Logg"], ["kopi", "💾 Sikkerhetskopi"]];
   const card = document.createElement("div");
   card.className = "card full-only"; card.id = "c-nas-funk";
-  card.innerHTML = '<h2>NAS-funksjoner</h2><div class="row wrap" role="tablist">' + tabs.map(([k, n]) =>
+  card.innerHTML = '<h2>NAS-funksjoner</h2><div class="chips" role="tablist">' + tabs.map(([k, n]) =>
     `<button class="soft small" data-nf="${k}" role="tab">${n}</button>`).join("") + '</div><div id="nf-body" class="small">Velg over</div>';
   host.appendChild(card);
   const $f = (s) => card.querySelector(s);
@@ -46,10 +46,10 @@
       if (!skyAcct && acs.length) return views.sky(acs[0].name, "");
       const furl = (p) => `${location.origin}/api/sky/file?acct=${encodeURIComponent(skyAcct)}&path=${encodeURIComponent(p)}&k=${encodeURIComponent(token)}`;
       const items = r.items || [];
-      body().innerHTML = (acs.length ? `<div class="row"><select id="nf-acct">${acs.map((a) => `<option value="${esc3(a.name)}"${a.name === skyAcct ? " selected" : ""}>${esc3(a.label)} (${esc3(a.name)})</option>`).join("")}</select>` +
+      body().innerHTML = (acs.length ? `<div class="toolbar"><select id="nf-acct">${acs.map((a) => `<option value="${esc3(a.name)}"${a.name === skyAcct ? " selected" : ""}>${esc3(a.label)} (${esc3(a.name)})</option>`).join("")}</select>` +
           (skyPath ? '<button class="soft small" id="nf-skyup">‹ Opp</button>' : "") + '<button class="soft small" id="nf-tk">📷 Google Foto</button>' + `</div><p class="dim">☁️ ${esc3(skyPath || "/")}</p>` +
           (skyPath ? `<button class="soft small" data-sn="${esc3(skyPath)}" data-dir="1">→ Hele mappa til NAS</button>` : "") +
-          items.map((it, i) => `<div class="row between"><span>${it.dir ? `<a href="#" data-open="${i}">📁 ${esc3(it.name)}</a>` : "📄 " + esc3(it.name) + ` <small class="dim">${hum(it.size)}</small>`}</span><span>` +
+          items.map((it, i) => `<div class="row between"><span>${it.dir ? `<a href="#" data-open="${i}">📁 ${esc3(it.name)}</a>` : "📄 " + esc3(it.name) + ` <small class="dim">${hum(it.size)}</small>`}</span><span class="acts">` +
             (it.dir ? "" : `<button class="soft small" data-ph="${i}">⬇ Telefon</button>`) + `<button class="soft small" data-sn="${esc3((skyPath ? skyPath + "/" : "") + it.name)}"${it.dir ? ' data-dir="1"' : ""}>→ NAS</button></span></div>`).join("")
         : '<p class="dim">Ingen skykontoer ennå. Koble til Dropbox, Google Drive eller OneDrive på PC-en: NAS-disken › Skylagring.</p>') +
         ((r.jobs || []).length ? '<p class="dim">Pågår / ferdig:</p>' + r.jobs.slice(0, 5).map((j) => `<div class="small">${j.ferdig ? (j.ok ? "✓" : "✗") : "⏳ " + (j.pct || 0) + " %"} ${esc3(j.navn)} · ${esc3(j.msg)}${j.ferdig ? "" : ` <button class="soft small" data-stop="${esc3(j.id)}">Stopp</button>`}</div>`).join("") : "");
@@ -114,7 +114,7 @@
           (m.plakat ? `<img src="${poster(m)}" style="max-width:160px;float:right;margin:0 0 8px 8px;border-radius:8px" alt="">` : "") +
           `<p>${esc3(m.beskrivelse || "Ingen beskrivelse ennå.")}</p>` +
           (m.fortsett ? `<button class="primary small" id="nf-cont">▶ Fortsett (${Math.floor(m.fortsett.pos / 60)} min)</button>` : "") +
-          (m.filer || []).slice(0, 300).map((f, i) => `<div class="row between"><span class="small">${esc3(f.split("/").slice(2).join("/"))}</span><span><button class="soft small" data-p="${i}">▶ Mobil</button><button class="soft small" data-pc="${i}">🖥 PC</button></span></div>`).join("");
+          (m.filer || []).slice(0, 300).map((f, i) => `<div class="row between"><span class="small">${esc3(f.split("/").slice(2).join("/"))}</span><span class="acts"><button class="soft small" data-p="${i}">▶ Mobil</button><button class="soft small" data-pc="${i}">🖥 PC</button></span></div>`).join("");
         $f("#nf-back").onclick = () => show("film");
         if (m.fortsett) $f("#nf-cont").onclick = () => playMedia(m.fortsett.fil, m.tittel);
         card.querySelectorAll("[data-p]").forEach((b) => b.onclick = () => playMedia(m.filer[+b.dataset.p], m.tittel));
@@ -122,7 +122,7 @@
       });
     },
     async finn() {
-      body().innerHTML = '<div class="row"><input id="nf-q" placeholder="Filnavn, f.eks. sommer 2024"><button class="primary small" id="nf-go">Søk</button></div><div id="nf-res"></div>';
+      body().innerHTML = '<div class="toolbar"><input id="nf-q" placeholder="Filnavn, f.eks. sommer 2024"><button class="primary small" id="nf-go">Søk</button></div><div id="nf-res"></div>';
       const go = async () => {
         const q = $f("#nf-q").value.trim(); if (q.length < 2) return;
         $f("#nf-res").innerHTML = '<p class="dim">Søker …</p>';
@@ -142,7 +142,7 @@
     },
     async hent() {
       const r = await get("hent");
-      body().innerHTML = '<div class="row"><input id="nf-url" placeholder="https://… (NAS-en henter fila selv)"><button class="primary small" id="nf-dl">Last ned</button></div>' +
+      body().innerHTML = '<div class="toolbar"><input id="nf-url" placeholder="https://… (NAS-en henter fila selv)"><button class="primary small" id="nf-dl">Last ned</button></div>' +
         (r.items || []).slice(0, 10).map((j) => `<div>${esc3(j.fil || j.url.split("/").pop())} · ${j.aktiv ? "⏳ " + (j.prosent != null ? j.prosent + " %" : "starter") : j.feil ? "✗ " + esc3(j.grunn || "feilet") : "✓ ferdig"}${j.aktiv ? ` <button class="soft small" data-stop="${j.id}">Stopp</button>` : ""}</div>`).join("");
       $f("#nf-dl").onclick = async () => { const u = $f("#nf-url").value.trim(); if (u) { await doF("hent", { url: u }); setTimeout(() => cur === "hent" && show("hent"), 3000); } };
       card.querySelectorAll("[data-stop]").forEach((b) => b.onclick = async () => { await doF("hent_stopp", { id: b.dataset.stop }); show("hent"); });
@@ -151,7 +151,7 @@
     async del() {
       const r = await get("del");
       body().innerHTML = '<p class="dim">Lag lenker fra PC-en (NAS-disken › Filer › ⋯ › Del lenke).</p>' + ((r.items || []).map((x) =>
-        `<div class="row between"><span>${esc3(x.navn)} <small class="dim">til ${new Date(x.utloper * 1000).toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${x.hentet || 0}×</small></span><span><button class="soft small" data-cp="${esc3(x.url)}">Kopier</button><button class="soft small" data-rm="${esc3(x.token)}">Slett</button></span></div>`).join("") || '<p class="dim">Ingen aktive lenker</p>');
+        `<div class="row between"><span>${esc3(x.navn)} <small class="dim">til ${new Date(x.utloper * 1000).toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${x.hentet || 0}×</small></span><span class="acts"><button class="soft small" data-cp="${esc3(x.url)}">Kopier</button><button class="soft small" data-rm="${esc3(x.token)}">Slett</button></span></div>`).join("") || '<p class="dim">Ingen aktive lenker</p>');
       card.querySelectorAll("[data-cp]").forEach((b) => b.onclick = () => { navigator.clipboard.writeText(b.dataset.cp).then(() => toast("Kopiert")).catch(() => prompt("Lenke:", b.dataset.cp)); });
       card.querySelectorAll("[data-rm]").forEach((b) => b.onclick = async () => { await doF("del_slett", { token: b.dataset.rm }); show("del"); });
     },
@@ -164,7 +164,7 @@
           '<p class="dim">Største mapper:</p>' + (p.mapper || []).slice(0, 8).map((m) => `<div>${esc3(m.deling + "/" + m.mappe)} · ${hum(m.b)}</div>`).join("") +
           ((p.dubletter || []).length ? `<p class="dim">${p.dubletter.length} dubletter</p>` : "")
           : '<p class="dim">Ikke laget ennå.</p>') +
-        '<div class="row"><button class="soft small" id="nf-ny">Lag oversikt nå</button><button class="soft small" id="nf-test">Full disktest</button></div>';
+        '<div class="toolbar"><button class="soft small" id="nf-ny">Lag oversikt nå</button><button class="soft small" id="nf-test">Full disktest</button></div>';
       $f("#nf-ny").onclick = () => doF("plass_ny");
       $f("#nf-test").onclick = () => doF("smart_test");
     },

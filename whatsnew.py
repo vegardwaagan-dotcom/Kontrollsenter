@@ -13,6 +13,15 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.26", "Ryddigere knapper og spillskjerm tilpasset mobilen", [
+            "Spillskjermen (den som kommer opp når du spiller) passer nå skikkelig på telefonen – stående og liggende, "
+            "jevne ruter uten hull, store tall i midten og plass til kamerahullet og avrundede hjørner",
+            "«Andreskjerm» (Skjermer og tale) er tilpasset på samme måte",
+            "Mobilappen: NAS-kortene har pene knapperader, NAS-funksjoner bruker små faner i stedet for 14 store knapper, "
+            "og knappene i lister står samlet til høyre. Litt mer luft mellom kort og fliser",
+            "PC: knapper strekkes ikke lenger over hele kortet, smalere klokkeslettfelt, og «Film og serier» i et eget kort",
+            "NAS: filer fra torrent og «Last ned fra lenke» kan alltid slettes fra Felles (før: «ingen tilgang»)",
+        ]),
     ("1.0.25", "Skylagring: tilkobling av kontoer", [
             "Rettet: OneDrive (og andre) kunne ikke kobles til hvis en tidligere innlogging hang i bakgrunnen – en ny "
             "innlogging stopper nå den gamle først",

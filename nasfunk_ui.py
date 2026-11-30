@@ -57,7 +57,7 @@ def _lbl(text="", dim=False, small=False, sel=False):
 
 
 def _btn(label, fn, css=None, tip=None):
-    b = Gtk.Button(label=_t(label))
+    b = Gtk.Button(label=_t(label), halign=Gtk.Align.START, valign=Gtk.Align.CENTER)   # aldri strukket over hele kortet
     if css:
         b.add_css_class(css)
     if tip:
@@ -77,7 +77,8 @@ def _switch(label, active, on_set):
 
 
 def _time_entry(value):
-    e = Gtk.Entry(text=value, width_chars=6, max_length=5, input_purpose=Gtk.InputPurpose.DIGITS)
+    e = Gtk.Entry(text=value, width_chars=5, max_width_chars=5, max_length=5, input_purpose=Gtk.InputPurpose.DIGITS,
+                  hexpand=False, halign=Gtk.Align.START, xalign=0.5)
     return e
 
 
@@ -843,10 +844,12 @@ class BackupPanel(Gtk.Box):
 class MediaPanel(Gtk.Box):
     def __init__(self):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        card, inner = _card("🎬 Filmer og serier")
+        self.append(card)
         self.msg = _lbl(_t("Henter filmer og serier …"), dim=True, small=True)
-        self.append(self.msg)
+        inner.append(self.msg)
         self.cont = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.append(self.cont)
+        inner.append(self.cont)
         top = Gtk.Box(spacing=8)
         self.search = Gtk.SearchEntry(placeholder_text=_t("Søk i filmer og serier"), hexpand=True)
         self.search.connect("search-changed", lambda *_: self._render())
@@ -855,10 +858,10 @@ class MediaPanel(Gtk.Box):
         self.kind.connect("notify::selected", lambda *_: self._render())
         top.append(self.kind)
         top.append(_btn("↻", lambda: self.refresh(True), tip="Oppdater"))
-        self.append(top)
+        inner.append(top)
         self.grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=8, min_children_per_line=2,
                                 column_spacing=12, row_spacing=12, homogeneous=True)
-        self.append(self.grid)
+        inner.append(self.grid)
         self.append(self._settings_card())
         self.items = []
         self._loaded = False
@@ -1097,8 +1100,10 @@ class SkyPanel(Gtk.Box):
         b.append(Gtk.Image(icon_name="folder-symbolic" if it["dir"] else "text-x-generic-symbolic"))
         name = Gtk.Label(label=it["name"], xalign=0, hexpand=True, ellipsize=3)
         b.append(name)
-        meta = _lbl(("" if it["dir"] else NF.human(it["size"]) + "  ·  ") +
-                    (time.strftime("%d.%m.%Y", time.localtime(it["t"])) if it["t"] else ""), dim=True, small=True)
+        meta = Gtk.Label(label=("" if it["dir"] or not it["size"] else NF.human(it["size"]) + "  ·  ") +
+                         (time.strftime("%d.%m.%Y", time.localtime(it["t"])) if it["t"] else ""), xalign=1)
+        meta.add_css_class("dim-label")
+        meta.add_css_class("caption")
         b.append(meta)
         full = f"{self.path}/{it['name']}" if self.path else it["name"]
         for lbl, nas in (("⬇ PC", False), ("→ NAS", True)):

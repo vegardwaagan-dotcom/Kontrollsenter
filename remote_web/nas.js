@@ -5,7 +5,7 @@
   const card = document.createElement("div");
   card.className = "card"; card.id = "c-nas";
   card.innerHTML = '<h2>NAS-disken</h2><p class="dim small" id="nas-where">Trykk for å se NAS-en</p>'
-    + '<div class="row wrap"><select id="nas-share"></select><button class="soft small" id="nas-up" aria-label="Opp">⬆️</button>'
+    + '<div class="toolbar"><select id="nas-share"></select><button class="soft small" id="nas-up" aria-label="Opp">⬆️</button>'
     + '<button class="soft small" id="nas-new">＋ Mappe</button><label class="soft small btn-like" id="nas-upl">⤴ Last opp<input type="file" id="nas-file" multiple hidden></label>'
     + '<button class="soft small" id="nas-here" title="Bruk denne mappa for Kontrollsenter">📌 Bruk mappa</button>'
     + '<button class="soft small" id="nas-loc" title="Endre NAS-adresse / sti">⚙️</button></div>'
@@ -113,10 +113,10 @@
   const ctlCard = document.createElement("div");
   ctlCard.className = "card full-only"; ctlCard.id = "c-nas-ctl";
   ctlCard.innerHTML = '<div class="row between"><h2>NAS-styring (Debian 12)</h2><button class="soft small" id="nctl-ref">↻</button></div>'
-    + '<div class="row"><button class="primary small" id="nctl-term">🖥 SSH-terminal</button>'
+    + '<div class="toolbar"><button class="primary small" id="nctl-term">🖥 SSH-terminal</button>'
     + '<button class="soft small" id="nctl-term-set" aria-label="Brukernavn og passord">⚙️</button></div>'
     + '<p class="dim small" id="nctl-st">Trykk ↻ for å hente Debian 12-status</p>'
-    + '<div class="row wrap" role="tablist" aria-label="NAS-styring">'
+    + '<div class="chips" role="tablist" aria-label="NAS-styring">'
     + '<button class="soft small" id="nctl-tab-status" role="tab" aria-selected="true">Oversikt</button>'
     + '<button class="soft small" id="nctl-tab-torrents" role="tab" aria-selected="false">Torrent</button></div>'
     + '<div id="nctl-body" role="tabpanel"></div><div id="nctl-torrents" role="tabpanel" hidden></div>';
@@ -192,7 +192,7 @@
         + '<div class="tor-bar"><i style="width:' + (pct * 100).toFixed(1) + '%"' + (t.done ? ' class="ok"' : "") + '></i></div>'
         + '<div class="dim small">' + bits.join(" · ") + '</div>'
         + (warn ? '<div class="small tor-warn">⚠ ' + esc2(warn) + '</div>' : "")
-        + '<div class="row wrap"><button class="soft small" data-t="' + t.id + '" data-op="' + (t.status === 0 ? "start" : "stop") + '">'
+        + '<div class="toolbar"><button class="soft small" data-t="' + t.id + '" data-op="' + (t.status === 0 ? "start" : "stop") + '">'
         + (t.status === 0 ? "▶ Start" : "⏸ Pause") + '</button>'
         + (t.nas ? '<button class="soft small" data-open="' + esc2(JSON.stringify(t.nas)) + '">📁 Åpne mappa</button>' : "")
         + '<select class="tor-more" data-t="' + t.id + '" aria-label="Flere valg"><option value="">Mer …</option>'
@@ -205,17 +205,17 @@
     const opt = (v, txt) => '<option value="' + v + '"' + (torState.filter === v ? " selected" : "") + ">" + txt + "</option>";
     box.innerHTML = '<div class="dim small">↓ ' + human(st.down || 0) + '/s · ↑ ' + human(st.up || 0) + '/s · ' + (st.active || 0)
       + ' aktive · ' + (st.paused || 0) + ' på pause' + (data.free != null ? ' · ' + human(data.free) + ' ledig' : "") + '</div>'
-      + '<div class="row wrap"><button class="soft small" id="tor-all-start">▶ Start alle</button>'
+      + '<div class="toolbar"><button class="soft small" id="tor-all-start">▶ Start alle</button>'
       + '<button class="soft small" id="tor-all-stop">⏸ Pause alle</button>'
       + '<button class="soft small' + (ses["alt-speed-enabled"] ? " on" : "") + '" id="tor-turtle">🐢 Skilpaddefart' + (ses["alt-speed-enabled"] ? " (på)" : "") + '</button>'
       + '<button class="soft small" id="tor-ref">↻</button></div>'
-      + '<div class="row wrap"><input id="tor-uri" placeholder="Magnetlenke eller https-lenke til .torrent" aria-label="Magnetlenke">'
+      + '<div class="toolbar"><input id="tor-uri" placeholder="Magnetlenke eller https-lenke til .torrent" aria-label="Magnetlenke">'
       + '<button class="primary small" id="tor-add">＋ Legg til</button>'
       + '<label class="soft small btn-like">📄 .torrent-fil<input type="file" id="tor-file" accept=".torrent,application/x-bittorrent" multiple hidden></label></div>'
-      + '<div class="row wrap"><select id="tor-dest" aria-label="Lagres i"><option value="">Lagres i standardmappa</option>'
+      + '<div class="toolbar"><select id="tor-dest" aria-label="Lagres i"><option value="">Lagres i standardmappa</option>'
       + dests.map((d, i) => '<option value="' + i + '">' + esc2(torShort(d)) + "</option>").join("") + '</select>'
       + '<label class="small"><input type="checkbox" id="tor-paused"> Start på pause</label></div>'
-      + '<div class="row wrap"><select id="tor-filter" aria-label="Vis">' + opt("alle", "Alle") + opt("aktive", "Aktive") + opt("ferdige", "Ferdige")
+      + '<div class="toolbar"><select id="tor-filter" aria-label="Vis">' + opt("alle", "Alle") + opt("aktive", "Aktive") + opt("ferdige", "Ferdige")
       + opt("pause", "På pause") + opt("feil", "Feil") + '</select><span class="dim small">' + shown.length + " av " + list.length + '</span></div>'
       + (rows || '<p class="dim small">' + (list.length ? "Ingen i dette utvalget" : "Ingen torrenter ennå") + "</p>")
       + '<details id="tor-set"><summary class="small">⚙️ Fart, deling og nettsiden</summary>'
@@ -385,7 +385,7 @@
   $c("#nctl-ref").onclick = () => loadCtl(true);
   // SSH-terminal: åpner SSH-appen på telefonen (Termius, JuiceSSH …) med brukernavnet ferdig utfylt
   let term = null;
-  async function termInfo() { try { term = await api("/api/nas/terminal"); $c("#nctl-term").textContent = "🖥 SSH-terminal (" + term.login + ")"; } catch (e) {} }
+  async function termInfo() { try { term = await api("/api/nas/terminal"); $c("#nctl-term").textContent = "🖥 SSH-terminal"; $c("#nctl-term").title = term.login; } catch (e) {} }
   termInfo();
   $c("#nctl-term").onclick = async () => {
     if (!term) await termInfo();
@@ -412,7 +412,7 @@
   tsCard.className = "card full-only"; tsCard.id = "c-nas-ts";
   tsCard.innerHTML = '<div class="row between"><h2>Tailscale på NAS-en</h2><button class="soft small" id="nts-ref">↻</button></div>'
     + '<p class="dim small">NAS-en er selv med i Tailscale – nå den borte uten at noen PC hjemme står på.</p>'
-    + '<div id="nts-body" class="small">Trykk ↻ for å hente status</div><div class="row wrap" id="nts-btns"></div>';
+    + '<div id="nts-body" class="small">Trykk ↻ for å hente status</div><div class="toolbar" id="nts-btns"></div>';
   host.appendChild(tsCard);
   const $t = (s) => tsCard.querySelector(s);
   async function tsDo(op, on) {
