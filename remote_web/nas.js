@@ -113,6 +113,8 @@
   const ctlCard = document.createElement("div");
   ctlCard.className = "card full-only"; ctlCard.id = "c-nas-ctl";
   ctlCard.innerHTML = '<div class="row between"><h2>NAS-styring (Debian 12)</h2><button class="soft small" id="nctl-ref">↻</button></div>'
+    + '<div class="row"><button class="primary small" id="nctl-term">🖥 SSH-terminal</button>'
+    + '<button class="soft small" id="nctl-term-set" aria-label="Brukernavn og passord">⚙️</button></div>'
     + '<p class="dim small" id="nctl-st">Trykk ↻ for å hente Debian 12-status</p>'
     + '<div class="row wrap" role="tablist" aria-label="NAS-styring">'
     + '<button class="soft small" id="nctl-tab-status" role="tab" aria-selected="true">Oversikt</button>'
@@ -381,6 +383,27 @@
     };
   }
   $c("#nctl-ref").onclick = () => loadCtl(true);
+  // SSH-terminal: åpner SSH-appen på telefonen (Termius, JuiceSSH …) med brukernavnet ferdig utfylt
+  let term = null;
+  async function termInfo() { try { term = await api("/api/nas/terminal"); $c("#nctl-term").textContent = "🖥 SSH-terminal (" + term.login + ")"; } catch (e) {} }
+  termInfo();
+  $c("#nctl-term").onclick = async () => {
+    if (!term) await termInfo();
+    if (!term) return toast("Fikk ikke hentet innstillingene fra PC-en");
+    try { window.open(term.url, "_blank"); } catch (e) { location.href = term.url; }
+    toast("Åpner " + term.login + " – trenger en SSH-app (f.eks. Termius eller JuiceSSH)");
+  };
+  $c("#nctl-term-set").onclick = async () => {
+    if (!term) await termInfo();
+    const u = prompt("Brukernavn@adresse for SSH-terminalen:", term ? term.login : "Waagan@192.168.1.3");
+    if (u === null) return;
+    const pw = prompt("Passord (lagres trygt på PC-en). La stå tomt for å beholde det gamle:", "");
+    if (pw === null) return;
+    const [user, host] = u.includes("@") ? u.split("@") : [u, term ? term.host : ""];
+    const r = await act({ a: "nas", do: "terminal_set", user: user.trim(), host: (host || "").trim(), password: pw }, true);
+    toast(r && r.ok ? r.msg : "Feil: " + ((r && r.msg) || "ukjent"));
+    termInfo();
+  };
   $c("#nctl-tab-status").onclick = () => selectCtlTab("status");
   $c("#nctl-tab-torrents").onclick = () => selectCtlTab("torrents");
   new IntersectionObserver((es) => { if (!ctlLoaded && es.some((e) => e.isIntersecting)) { ctlLoaded = true; loadCtl(); } }).observe(ctlCard);

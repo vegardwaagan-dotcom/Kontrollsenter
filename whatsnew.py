@@ -13,6 +13,14 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.15", "SSH-terminal til NAS-en", [
+            "Ny knapp «🖥 SSH-terminal» under NAS-disken › Styring: åpner et terminalvindu på NAS-en, logget inn "
+            "med en gang (Konsole, Ptyxis, GNOME Terminal … – Windows Terminal på Windows)",
+            "⚙ ved siden av: endre brukernavn, adresse og passord. Passordet lagres i nøkkelringen (Windows: kryptert) "
+            "og brukes én gang til å legge inn en SSH-nøkkel – etter det trengs det ikke",
+            "Mobilappen: samme knapp åpner SSH-appen på telefonen (Termius, JuiceSSH …) med brukernavnet ferdig",
+            "Borte hjemmefra går terminalen gjennom NAS-ens Tailscale-adresse av seg selv",
+        ]),
     ("1.0.14", "Torrent fra telefonen og raskere NAS-styring", [
             "Android-appen: last ned en torrent på telefonen og velg «Kontrollsenter – Last ned på NAS-en» under "
             "«Fullfør handling med» – den legges rett i nedlastingene på NAS-en. Virker for .torrent-filer, "

@@ -439,6 +439,11 @@ def do_action(win, a):
         if do == "torrent_action":
             import nasctl
             return True, nasctl.torrent_action(str(a.get("action") or ""), str(a.get("value") or ""))
+        if do == "terminal_set":
+            import nassh
+            pw = a.get("password")
+            return True, nassh.settings(str(a.get("user") or ""), str(a.get("host") or ""),
+                                        None if pw in (None, "") else str(pw))
         if do == "ts":
             import nastail
             op, on = str(a.get("op") or ""), bool(a.get("on"))
@@ -1486,7 +1491,7 @@ def _handler(remote):
                     return self._send(200, _call_main(lambda: widgets.data(remote.win)))
                 if not self._auth():
                     return
-                if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents", "/api/nas/ts"):
+                if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents", "/api/nas/ts", "/api/nas/terminal"):
                     if (getattr(self, "device", None) or {}).get("role", "full") != "full":
                         return self._send(403, {"error": "denne enheten har begrenset tilgang"})
                     if p == "/api/nas/ctl":
@@ -1495,6 +1500,9 @@ def _handler(remote):
                             return self._send(200, nasctl.status_cached(60 if not q_fresh(self.path) else 0))
                         except Exception as e:  # noqa: BLE001
                             return self._send(502, {"error": str(e)})
+                    if p == "/api/nas/terminal":
+                        import nassh
+                        return self._send(200, nassh.info())
                     if p == "/api/nas/ts":
                         import nastail
                         try:

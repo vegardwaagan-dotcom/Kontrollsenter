@@ -107,9 +107,83 @@ class NasCtlPanel(Gtk.Box):
         self.status_lbl = Gtk.Label(xalign=0, wrap=True, label=_t("Sjekker NAS-styring …"))
         self.status_lbl.add_css_class("caption")
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.append(self._terminal_row())
         self.append(self.status_lbl)
         self.append(self.body)
         self.connect("map", lambda *_: self.ensure_loaded())
+
+    # ------------------------------------------------------------------ SSH-terminal
+    def _terminal_row(self):
+        import nassh
+        row = Gtk.Box(spacing=6)
+        self.term_btn = Gtk.Button()
+        self.term_btn.add_css_class("suggested-action")
+        self.term_btn.set_tooltip_text(_t("Åpne et terminalvindu på NAS-en – logget inn med en gang"))
+        self.term_btn.connect("clicked", self._open_terminal)
+        row.append(self.term_btn)
+        gear = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text=_t("Brukernavn og passord for terminalen"))
+        gear.add_css_class("flat")
+        gear.add_css_class("circular")
+        gear.connect("clicked", self._terminal_settings)
+        row.append(gear)
+        self.term_msg = Gtk.Label(xalign=0, wrap=True, hexpand=True)
+        self.term_msg.add_css_class("caption")
+        self.term_msg.add_css_class("dim-label")
+        row.append(self.term_msg)
+        self._term_label(nassh)
+        return row
+
+    def _term_label(self, nassh):
+        self.term_btn.set_label("🖥 " + _t("SSH-terminal") + f"  ({nassh.login()})")
+
+    def _open_terminal(self, *_):
+        import nassh
+        self.term_msg.set_label(_t("Kobler til …"))
+        self.term_btn.set_sensitive(False)
+
+        def done(r):
+            self.term_btn.set_sensitive(True)
+            self.term_msg.set_label(("✗ " if isinstance(r, Exception) else "") + str(r))
+        _bg(nassh.open_terminal, done)
+
+    def _terminal_settings(self, *_):
+        import nassh
+        dlg = Adw.AlertDialog(heading=_t("SSH-terminal"),
+                              body=_t("Brukernavn og adresse til NAS-en. Passordet lagres trygt (nøkkelringen på "
+                                      "Linux, kryptert på Windows) og brukes én gang til å legge inn en SSH-nøkkel – "
+                                      "etter det logger terminalen inn av seg selv."))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        user_e = Gtk.Entry(text=nassh.user(), placeholder_text=_t("Brukernavn"))
+        host_e = Gtk.Entry(text=nassh.host(), placeholder_text=_t("NAS-adresse, f.eks. 192.168.1.3"))
+        pw_e = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text=_t(
+            "Passord (lagret – la stå tomt for å beholde)" if nassh.has_password() else "Passord"))
+        for lbl, w in ((_t("Brukernavn"), user_e), (_t("Adresse"), host_e), (_t("Passord"), pw_e)):
+            t = Gtk.Label(label=lbl, xalign=0)
+            t.add_css_class("caption")
+            box.append(t)
+            box.append(w)
+        dlg.set_extra_child(box)
+        dlg.add_response("cancel", _t("Avbryt"))
+        if nassh.has_password():
+            dlg.add_response("forget", _t("Glem passordet"))
+            dlg.set_response_appearance("forget", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.add_response("save", _t("Lagre"))
+        dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("save")
+
+        def resp(_d, r):
+            if r not in ("save", "forget"):
+                return
+            pw = "" if r == "forget" else (pw_e.get_text() or None)
+            pw_e.set_text("")
+            try:
+                msg = nassh.settings(user_e.get_text(), host_e.get_text(), pw)
+            except (ValueError, RuntimeError, OSError) as e:
+                msg = "✗ " + str(e)
+            self._term_label(nassh)
+            self.term_msg.set_label(msg if r == "save" else _t("Passordet er glemt"))
+        dlg.connect("response", resp)
+        dlg.present(self.get_root())
 
     def ensure_loaded(self):
         if not self._loaded:
