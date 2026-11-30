@@ -208,3 +208,12 @@
   card.querySelectorAll("[data-nf]").forEach((b) => b.onclick = () => show(b.dataset.nf));
   window.ksPhotoPermission = (ok) => { toast(ok ? "Bildebackup er på – første sending starter snart" : "Fikk ikke lov til å lese bildene"); if (cur === "bilder") show("bilder"); };
 })();
+
+// Funksjonsvalget på PC-en (velkomstskjermen / Innstillinger › Funksjoner): skjul NAS-kortene når NAS-disken er av
+setTimeout(async () => {
+  let f; try { f = await X("funk"); } catch (e) { return; }
+  const on = new Set(f.on || []);
+  const set = (id, off) => { const el = document.getElementById(id); if (el) el.classList.toggle("ks-feat-off", off); };
+  set("c-nas", !on.has("nas"));
+  for (const id of ["c-nas-ctl", "c-nas-ts", "c-nas-funk"]) set(id, !(on.has("nas") && on.has("nas_styring")));
+}, 1500);

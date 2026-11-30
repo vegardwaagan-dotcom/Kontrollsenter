@@ -573,7 +573,7 @@ class Background:
         try:
             import funksjoner
             import nasctl
-            if not funksjoner.on("nas_styring") or not nasctl.cfg().get("setup"):
+            if not funksjoner.nas_ctl_on() or not nasctl.cfg().get("setup"):
                 return
         except Exception:  # noqa: BLE001
             return
@@ -647,7 +647,7 @@ class Background:
         try:
             import funksjoner
             import nasctl
-            if not funksjoner.on("nas_styring") or not nasctl.cfg().get("setup"):
+            if not funksjoner.nas_ctl_on() or not nasctl.cfg().get("setup"):
                 return
         except Exception:  # noqa: BLE001
             return

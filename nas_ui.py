@@ -124,7 +124,7 @@ class NasPage(TabbedPage):
         self._gate_card()
         self.finish()
         import funksjoner as F
-        self.set_control_enabled(F.on("nas_styring"))
+        self.set_control_enabled(F.nas_ctl_on())
         self.connect("map", lambda *_: self._first())
         self._loaded = False
 

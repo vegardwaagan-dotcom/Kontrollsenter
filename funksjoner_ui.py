@@ -94,7 +94,7 @@ def apply(win, profile, keys):
         nas_entry = (getattr(win, "_lazy", {}) or {}).get("nas")
         nas_page = nas_entry[3] if nas_entry else None
         if nas_page and hasattr(nas_page, "set_control_enabled"):
-            nas_page.set_control_enabled(F.on("nas_styring"))
+            nas_page.set_control_enabled(F.nas_ctl_on())
     except Exception:  # noqa: BLE001
         pass
 

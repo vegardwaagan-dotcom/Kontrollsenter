@@ -44,10 +44,11 @@ FEATURES = [
      False),
     ("ai", "AI: Claude, Codex og Gemini", "Spør og styr PC-en med AI", ["ai"],
      False),
-    ("nettverk", "Nett og tilkobling", "Nettverk, Wi-Fi, Bluetooth og NAS-disken", ["nettverk", "wifi", "bluetooth", "nas"],
+    ("nettverk", "Nett og tilkobling", "Nettverk, Wi-Fi og Bluetooth", ["nettverk", "wifi", "bluetooth"], False),
+    ("nas", "NAS-disken", "Filer, film og serier, skylagring og sikkerhetskopi på NAS-en (også i mobilappen)", ["nas"],
      False),
     ("nas_styring", "NAS-styring (Debian 12) Beta",
-     "Styr NAS-en over SSH: lagring, tjenester, Samba-brukere og delingsrettigheter", [], False),
+     "Tillegg til NAS-disken: styr NAS-en over SSH – lagring, tjenester, torrent, funksjoner og Samba", [], False),
     ("programmer", "Programmer", "Installer og oppdater programmer", ["programmer"], False),
     ("verktoy", "Vedlikehold", "Opprydding, oppstart, sikkerhetskopi og verktøy", ["verktoy"], False),
     ("innstillinger", "Innstillinger", "Skjult kan den fortsatt åpnes fra ☰-menyen", ["innstillinger"], False),
@@ -56,7 +57,7 @@ KEYS = [f[0] for f in FEATURES]
 REQUIRED = {f[0] for f in FEATURES if f[4]}
 PAGE_FEATURE = {p: f[0] for f in FEATURES for p in f[3]}
 
-MINIMAL = {"oversikt", "historikk", "oppdateringer", "gpu", "lyd", "spill", "chat", "pcer", "fjernhjelp", "nettverk",
+MINIMAL = {"oversikt", "historikk", "oppdateringer", "gpu", "lyd", "spill", "chat", "pcer", "fjernhjelp", "nettverk", "nas",
            "programmer", "verktoy", "innstillinger"}
 PROFILES = {
     "full": ("Fullstendig", "Alle funksjoner", set(KEYS)),
@@ -106,6 +107,11 @@ def chosen():
 def on(key):
     """Er funksjonen på? Ukjente nøkler er alltid på."""
     return key not in cfg()["off"]
+
+
+def nas_ctl_on():
+    """NAS-styring krever at NAS-disken også er på."""
+    return on("nas") and on("nas_styring")
 
 
 def page_on(page):

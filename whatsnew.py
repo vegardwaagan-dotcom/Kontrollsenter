@@ -13,6 +13,11 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.29", "NAS-disken kan slås av", [
+            "NAS-disken er nå en egen funksjon på velkomstskjermen og under Innstillinger › Funksjoner. Huk den av, så "
+            "forsvinner NAS-menyen helt – også NAS-kortene i mobilappen – og NAS-sjekkene i bakgrunnen stopper",
+            "Før hørte NAS-disken til «Nett og tilkobling», og «NAS-styring» skjulte bare én fane",
+        ]),
     ("1.0.28", "Venner: tydelig når Tailscale-deling mangler", [
             "Når vennens PC ikke er delt med deg i Tailscale, står det nå akkurat det (før: bare «svarer ikke») – også i "
             "mobilappen",

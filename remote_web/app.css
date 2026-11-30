@@ -1209,3 +1209,4 @@ html:root { --gap: 16px; }
 #nctl-term { max-width: calc(100% - 52px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .second-grid .big .v { white-space: nowrap; }
 @media (orientation: portrait) { .second-grid .big .v { font-size: clamp(26px, min(11.5vw, 8vh), 64px); } }
+.ks-feat-off { display: none !important; }

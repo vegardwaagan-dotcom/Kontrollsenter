@@ -2032,7 +2032,8 @@ def _handler(remote):
                       "achievements": lambda: {"items": F.achievements()},
                       "wrapped": lambda: F.wrapped(arg("month")), "backups": lambda: {"backups": F.list_backups()},
                       "selftest": lambda: {"items": F.selftest(remote.win)},
-                      "features": lambda: {k: v for k, v in F.cfg().items() if not k.startswith("_") and k != "hue"}}
+                      "features": lambda: {k: v for k, v in F.cfg().items() if not k.startswith("_") and k != "hue"},
+                      "funk": lambda: {"on": __import__("funksjoner").enabled()}}
             if what == "familylock":
                 import familylock
                 return self._send(200, {"on": familylock.locked()})
