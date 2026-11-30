@@ -740,7 +740,7 @@ const dcCard = document.createElement("div");
 dcCard.className = "card"; dcCard.id = "c-discord"; dcCard.dataset.ord = "-5"; dcCard.hidden = true;
 dcCard.innerHTML = '<div class="row between"><h2>Discord</h2><span class="dim small" id="dc-st"></span></div>'
   + '<div class="dc-big"><button type="button" id="dc-mic">🎙️<span>Mikrofon av</span></button><button type="button" id="dc-deaf">🎧<span>Lyd av</span></button>'
-  + '<button type="button" id="dc-leave" class="danger">📞<span>Forlat</span></button></div>'
+  + '<button type="button" id="dc-leave" class="hangup">📞<span>Legg på</span></button></div>'
   + '<div id="dc-ch" class="dim small"></div>'
   + '<div id="dc-full"><div class="row"><span>Mikrofonvolum</span><input type="range" id="dc-in" min="0" max="100"></div>'
   + '<div class="row"><span>Volum på samtalen</span><input type="range" id="dc-out" min="0" max="200"></div>'

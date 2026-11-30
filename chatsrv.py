@@ -129,6 +129,21 @@ def can_manage(srv):
     return my_role(srv) in ("owner", "admin")
 
 
+LOG = os.path.expanduser("~/.cache/systemmonitor/chat-servere.log")
+
+
+def _log(text):
+    """Viktige hendelser for servere (hvem ble med, fjernet, synk) – for feilsøking."""
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
+        if os.path.getsize(LOG) > 500_000:
+            os.replace(LOG, LOG + ".1")
+    except OSError:
+        pass
+
+
 def _nid():
     return secrets.token_hex(4)
 
@@ -320,12 +335,13 @@ def give_owner(sid, mid):
 # Invitasjoner og å bli med
 # --------------------------------------------------------------------------
 def make_invite(sid, uses=0, hours=168):
-    srv = get(sid)
-    _need_manage(srv)
     tok = secrets.token_urlsafe(9)
-    srv.setdefault("invites", {})[tok] = {"by": me()["id"], "t": time.time(), "until": time.time() + hours * 3600,
-                                          "uses": int(uses), "used": 0}
-    _put(srv)
+    with _LOCK:                                         # på nyeste utgave – ellers kan et nytt medlem bli borte
+        srv = get(sid)
+        _need_manage(srv)
+        srv.setdefault("invites", {})[tok] = {"by": me()["id"], "t": time.time(), "until": time.time() + hours * 3600,
+                                              "uses": int(uses), "used": 0}
+        _put(srv)
     addrs = my_addrs() or ["?"]
     alt = ",".join(addrs[1:4])
     # alle adressene mine: Tailscale (utenfor huset) og hjemmenettet – den som blir med prøver alle
@@ -351,8 +367,7 @@ def join(text):
     body = json.dumps({"srv": inv["srv"], "tok": inv["tok"], "member": me_member()}).encode()
     d, errs = None, []
     # hjemmenettet først hvis vi er på samme nett (raskest), ellers Tailscale – prøv alle adressene
-    mine = set(my_addrs())
-    order = sorted(inv["addrs"], key=lambda a: (not any(a.rsplit(".", 1)[0] == x.rsplit(".", 1)[0] for x in mine),))
+    order = sorted(inv["addrs"], key=lambda a: (not a.startswith("100."), a != inv["addr"]))
     for addr in order:
         req = urllib.request.Request(f"http://{addr}:{inv['port']}/api/chat/join", data=body, method="POST",
                                      headers={"Content-Type": "application/json", "User-Agent": "Kontrollsenter"})
@@ -361,7 +376,7 @@ def join(text):
                 d = json.load(r)
             break
         except urllib.error.HTTPError as e:
-            if e.code in (403, 410):
+            if e.code in (403, 410) and (addr.startswith("100.") or addr == inv["addr"]):
                 raise RuntimeError("invitasjonen er brukt opp, utløpt eller ugyldig – be om en ny") from e
             if e.code == 404:
                 raise RuntimeError("eieren har en for gammel Kontrollsenter (servere krever 0.83 eller nyere)") from e
@@ -385,8 +400,11 @@ def join(text):
 def handle_join(body):
     """Hos eieren: godkjenn en invitasjon og legg til medlemmet (én om gangen – ellers kan to som blir med
     samtidig skrive over hverandre, og den ene forsvinner fra medlemslista)."""
-    with _JOIN_LOCK:
-        return _handle_join(body)
+    with _JOIN_LOCK, _LOCK:
+        srv = _handle_join(body)
+    _log(f"{srv.get('name')}: {(body.get('member') or {}).get('name')} ble med (v{srv.get('v')}, "
+         f"{len(srv.get('members', {}))} medlemmer)")
+    return srv
 
 
 _JOIN_LOCK = threading.Lock()
@@ -446,9 +464,9 @@ _GOOD = {}                                          # medlem -> adressen som vir
 
 def _order(addrs, key=None):
     """Adressen som virket sist først, så samme hjemmenett som meg, så resten (Tailscale)."""
-    mine = [x.rsplit(".", 1)[0] for x in my_addrs_cached()]
     good = _GOOD.get(key)
-    return sorted(addrs, key=lambda a: (a != good, a.rsplit(".", 1)[0] not in mine))
+    # Tailscale før hjemmenettet: 192.168.1.x finnes i nesten alle hjem, og kan peke på en annen enhet her
+    return sorted(addrs, key=lambda a: (a != good, not a.startswith("100."), a))
 
 
 _MA = {"t": 0, "v": []}
@@ -543,9 +561,9 @@ def receive(payload, src_ip, notify=None):
         if srv and int(new.get("v", 0)) <= int(srv.get("v", 0)):
             return True
         new["invites"] = (srv or {}).get("invites", {})
-        if me()["id"] not in new.get("members", {}):         # jeg er kastet ut
-            _drop(sid)
-            _alert(notify, "Du er ikke lenger med i serveren", new.get("name", ""))
+        if me()["id"] not in new.get("members", {}):         # ser ut som jeg er fjernet – spør eieren først
+            _log(f"{new.get('name')}: fikk v{new.get('v')} uten meg fra {sender.get('name')} – spør eieren")
+            threading.Thread(target=_confirm_removed, args=(srv or new, sid, notify), daemon=True).start()
             return True
         _put(new)
         _changed(sid)
@@ -555,11 +573,20 @@ def receive(payload, src_ip, notify=None):
     sender = srv.get("members", {}).get(str(payload.get("from_id")))
     if not sender or not _ip_matches(sender, src_ip):
         raise PermissionError("ikke medlem")
+    if t == "sync":                                     # et medlem lurer på om det fortsatt er med
+        snap = {k: v for k, v in srv.items() if k != "invites"}
+        threading.Thread(target=lambda: _send_or_queue(sender, {"type": "meta", "server": snap, "srv": sid,
+                                                                "from_id": me()["id"]}), daemon=True).start()
+        _log(f"{srv.get('name')}: {sender['name']} ba om ny serverversjon (v{srv.get('v')})")
+        return True
     if t == "left":
         if sender["id"] == payload.get("member"):
             name = sender["name"]
-            srv["members"].pop(sender["id"], None)
-            _put(srv)
+            with _LOCK:
+                srv = get(sid) or srv
+                srv["members"].pop(sender["id"], None)
+                _put(srv)
+            _log(f"{srv.get('name')}: {name} forlot serveren")
             if can_manage(srv):
                 _bump_and_send(srv)
                 _system_msg(srv, f"🚪 {name} forlot serveren")
@@ -607,8 +634,11 @@ def receive(payload, src_ip, notify=None):
         import chatlink
         chatlink.on_presence(sender, payload)
         if payload.get("pub") and sender.get("pub") != payload.get("pub"):     # nøkkel til kryptering
-            sender["pub"] = str(payload["pub"])[:60]
-            _put(srv)
+            with _LOCK:                                    # nyeste utgave – ellers kan nye medlemmer bli borte
+                cur = get(sid)
+                if cur and sender["id"] in cur.get("members", {}):
+                    cur["members"][sender["id"]]["pub"] = str(payload["pub"])[:60]
+                    _put(cur)
         return True
     if t == "vc":                                         # talekanal: hvem er inne, porter, kamera, demping
         import chatvc
@@ -641,6 +671,22 @@ def receive(payload, src_ip, notify=None):
         chat.apply_event(f"s:{sid}:{payload.get('ch')}", payload, sender)
         return True
     return True
+
+
+def _confirm_removed(srv, sid, notify):
+    """Fikk en serverversjon uten meg. Spør eieren: svarer den «ikke medlem», fjernes serveren; ellers sender
+    eieren riktig versjon (der jeg er med). Ingen kontakt: behold serveren og prøv igjen ved neste oppdatering."""
+    owner = (srv.get("members") or {}).get(srv.get("owner"))
+    if not owner:
+        return
+    r = _post(owner, {"type": "sync", "srv": sid, "from_id": me()["id"]})
+    if r is None:                                      # 403: eieren sier at jeg ikke er med
+        _log(f"{srv.get('name')}: eieren bekreftet at jeg ikke er med – fjerner serveren")
+        _drop(sid)
+        _alert(notify, "Du er ikke lenger med i serveren", srv.get("name", ""))
+        _changed(sid)
+    else:
+        _log(f"{srv.get('name')}: eieren svarte {'ja – venter på ny versjon' if r else 'ikke (beholder serveren)'}")
 
 
 def _alert(notify, title, body):

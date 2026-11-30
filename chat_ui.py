@@ -214,14 +214,22 @@ class ChatPage(Gtk.Box):
         self.mem_btn.add_css_class("flat")
         self.mem_btn.connect("toggled", lambda b: self.members_rev.set_reveal_child(b.get_active()))
         th.append(self.mem_btn)
-        self.call_btn = Gtk.Button(label="📞", tooltip_text=i18n.tr("Ring (tale og webkamera – uten server)"),
+        self.call_btn = Gtk.Button(tooltip_text=i18n.tr("Ring (tale og webkamera – uten server)"),
                                    valign=Gtk.Align.CENTER, visible=False)
-        self.call_btn.add_css_class("flat")
+        cb_ = Gtk.Box(spacing=6)
+        cb_.append(Gtk.Image(icon_name="call-start-symbolic"))
+        cb_.append(Gtk.Label(label=i18n.tr("Ring")))
+        self.call_btn.set_child(cb_)
+        self.call_btn.add_css_class("ks-callgreen")
         self.call_btn.connect("clicked", lambda *_: self._call_room_now())
         th.append(self.call_btn)
-        self.group_call_btn = Gtk.Button(label="👥📞", tooltip_text=i18n.tr("Gruppesamtale – velg hvem"),
+        self.group_call_btn = Gtk.Button(tooltip_text=i18n.tr("Gruppesamtale – velg hvem"),
                                          valign=Gtk.Align.CENTER, visible=False)
-        self.group_call_btn.add_css_class("flat")
+        gb_ = Gtk.Box(spacing=6)
+        gb_.append(Gtk.Image(icon_name="call-start-symbolic"))
+        gb_.append(Gtk.Label(label=i18n.tr("Gruppe")))
+        self.group_call_btn.set_child(gb_)
+        self.group_call_btn.add_css_class("ks-callgreen")
         self.group_call_btn.connect("clicked", lambda *_: self._group_call())
         th.append(self.group_call_btn)
         right.append(th)
@@ -239,9 +247,12 @@ class ChatPage(Gtk.Box):
         self._inc = None
         self.call_ans = _btn("📞 Svar", lambda *_: self._answer(self._inc) if self._inc else
                              self._call_do(CV.call_answer), True)
+        self.call_ans.add_css_class("ks-callgreen")
         self.callbar.append(self.call_ans)
-        self.callbar.append(_btn("Avvis / legg på", lambda *_: (__import__("chatcall").decline(self._inc), self._bars())
-                                 if self._inc else self._call_do(CV.call_end)))
+        hang = _btn("Avvis / legg på", lambda *_: (__import__("chatcall").decline(self._inc), self._bars())
+                    if self._inc else self._call_do(CV.call_end))
+        hang.add_css_class("ks-hangup")
+        self.callbar.append(hang)
         right.append(self.callbar)
         self.phonebar = Gtk.Box(spacing=8, visible=False)
         self.phonebar.add_css_class("card")
@@ -470,9 +481,14 @@ class ChatPage(Gtk.Box):
                 if calls:                                   # samtaler uten server (📞)
                     header("Samtaler")
                     for sid, chid, name, people in calls:
-                        self._row(f"s:{sid}:{chid}", f"🔊  {name.lstrip('📞 ')}", 0, voice=True,
-                                  extra=self._leave_btn("✕", "Legg på og fjern samtalen",
-                                                        lambda s_=sid: __import__("chatcall").forget(s_)))
+                        hb = self._leave_btn("Legg på", "Legg på og fjern samtalen",
+                                             lambda s_=sid: __import__("chatcall").forget(s_))
+                        hb.remove_css_class("flat")
+                        hb.remove_css_class("ks-react")
+                        import chatvc as _vc
+                        live = bool(_vc.current() and _vc.current()[0] == sid)
+                        hb.add_css_class("ks-hangup" if live else "ks-hangup-idle")
+                        self._row(f"s:{sid}:{chid}", f"🔊  {name.lstrip('📞 ')}", 0, voice=True, extra=hb)
                         for pid, pname, pmute, pcam in people:
                             cam = f"  📷 {pcam}" if isinstance(pcam, str) else "  📷" if pcam else ""
                             pl = Gtk.Label(label=f"{'🔇' if pmute else '🎙️'} {pname}{cam}", xalign=0, ellipsize=3)

@@ -13,6 +13,15 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.30", "Servere som ikke forsvinner, og tydeligere samtaleknapper", [
+            "Rettet: en venn som ble med i serveren din kunne miste den etter en stund. Medlemmer fjerner nå aldri en "
+            "server av seg selv – de spør eieren først, og får riktig versjon tilbake",
+            "Endringer i serveren hos eieren skjer på nyeste versjon (et nytt medlem kan ikke lenger bli «skrevet over»)",
+            "Tailscale prøves før hjemmenettet når meldinger og invitasjoner sendes (192.168.1.x finnes i nesten alle "
+            "hjem og kunne peke på feil enhet)",
+            "«Legg på» er rød når du er i en samtale og grå ellers – på PC-en og i mobilappen",
+            "Ring-knappen i chatten er en tydelig grønn knapp («Ring» og «Gruppe»), og «Svar» er grønn",
+        ]),
     ("1.0.29", "NAS-disken kan slås av", [
             "NAS-disken er nå en egen funksjon på velkomstskjermen og under Innstillinger › Funksjoner. Huk den av, så "
             "forsvinner NAS-menyen helt – også NAS-kortene i mobilappen – og NAS-sjekkene i bakgrunnen stopper",

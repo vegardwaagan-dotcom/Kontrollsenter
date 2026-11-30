@@ -1210,3 +1210,7 @@ html:root { --gap: 16px; }
 .second-grid .big .v { white-space: nowrap; }
 @media (orientation: portrait) { .second-grid .big .v { font-size: clamp(26px, min(11.5vw, 8vh), 64px); } }
 .ks-feat-off { display: none !important; }
+
+/* samtaler: legg på = rød når du er i en samtale, grå ellers */
+button.hangup { background: #e01b24; color: #fff; font-weight: 700; }
+button.hangup:disabled { background: var(--card2); color: var(--dim); box-shadow: none; opacity: 1; }

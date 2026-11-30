@@ -187,6 +187,16 @@ box > label.caption:not(:first-child), box > label.dim-label:not(:first-child) {
 }
 .ks-ok { color: #2ec27e; }
 .ks-off { color: alpha(currentColor, 0.35); }
+/* samtaler: legg på = rød når samtalen er i gang, grå ellers; ring = tydelig grønn */
+button.ks-hangup { background: #e01b24; color: white; font-weight: 700; border-radius: 99px; padding: 4px 14px;
+  min-height: 30px; box-shadow: 0 2px 8px alpha(#e01b24, 0.35); }
+button.ks-hangup:hover { background: #f02b34; }
+button.ks-hangup-idle { background: alpha(currentColor, 0.10); color: alpha(currentColor, 0.55); font-weight: 600;
+  border-radius: 99px; padding: 4px 14px; min-height: 30px; box-shadow: none; }
+button.ks-callgreen { background: #26a269; color: white; font-weight: 700; border-radius: 99px; padding: 4px 14px;
+  min-height: 34px; box-shadow: 0 2px 10px alpha(#26a269, 0.4); }
+button.ks-callgreen:hover { background: #2ec27e; }
+button.ks-callgreen image { color: white; -gtk-icon-size: 18px; }
 .ks-pagehelp { opacity: 0.68; line-height: 1.5; font-size: 0.95em; }
 expander title > label { font-weight: 600; }
 
