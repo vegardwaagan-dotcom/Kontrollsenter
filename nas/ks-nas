@@ -827,6 +827,91 @@ def sky_status():
     return {"koblet": bool(k), "type": k.get("type"), "sist": s, "kjorer": act_ or s.get("kjorer") and act_}
 
 
+# ------------------------------------------------------------------ Google Foto (Takeout-eksport) -> Bilder
+TAKEOUT = FELLES + "/Nedlastninger/.takeout"
+TKSTAT = VAR + "/takeout.json"
+
+
+def _taken(jpath):
+    try:
+        j = json.load(open(jpath, encoding="utf-8"))
+        return int((j.get("photoTakenTime") or j.get("creationTime") or {}).get("timestamp"))
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def takeout_ut(zpath):
+    """Pakk ut én Takeout-zip: Google Foto-bilder og -videoer til Felles/Bilder/Google Foto/<album> med riktig dato."""
+    import zipfile
+    zpath = os.path.realpath(zpath)
+    if not zpath.startswith(TAKEOUT + "/") or not zpath.endswith(".zip"):
+        raise ValueError("ugyldig zip-fil")
+    dest_root = f"{FELLES}/Bilder/Google Foto"
+    os.makedirs(dest_root, exist_ok=True)
+    n = skipped = 0
+    with zipfile.ZipFile(zpath) as z:
+        names = z.namelist()
+        jsons = {x for x in names if x.endswith(".json")}
+        for name in names:
+            parts = name.split("/")
+            if len(parts) < 3 or parts[0] != "Takeout" or not parts[1].lower().startswith(("google foto", "google photos")):
+                continue
+            if name.endswith("/") or name.endswith(".json"):
+                continue
+            rel = "/".join(parts[2:])
+            dest = os.path.join(dest_root, rel)
+            info = z.getinfo(name)
+            if os.path.exists(dest) and os.path.getsize(dest) == info.file_size:
+                skipped += 1
+                continue
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with z.open(name) as src, open(dest + ".ks-tmp", "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+            os.replace(dest + ".ks-tmp", dest)
+            os.chmod(dest, 0o666)
+            ts = None
+            for cand in (name + ".json", name + ".supplemental-metadata.json", name + ".supplemental-metadat.json",
+                         name[:46] + ".json"):
+                if cand in jsons:
+                    tmpj = dest + ".json-tmp"
+                    with z.open(cand) as src, open(tmpj, "wb") as dst:
+                        dst.write(src.read())
+                    ts = _taken(tmpj)
+                    os.remove(tmpj)
+                    break
+            if ts:
+                os.utime(dest, (ts, ts))
+            n += 1
+    for dp, dns, _f in os.walk(dest_root):
+        for d in dns:
+            try:
+                os.chmod(os.path.join(dp, d), 0o777)
+            except OSError:
+                pass
+    os.remove(zpath)
+    return {"pakket_ut": n, "fantes": skipped}
+
+
+def takeout_alle():
+    """Pakk ut alle zip-filene som ligger klare (kjøres i bakgrunnen med lav prioritet)."""
+    st = {"start": time.time(), "kjorer": True, "filer": 0, "fantes": 0, "zip": 0, "feil": []}
+    write(TKSTAT, json.dumps(st))
+    for fn in sorted(os.listdir(TAKEOUT)) if os.path.isdir(TAKEOUT) else []:
+        if fn.endswith(".zip"):
+            try:
+                r = takeout_ut(os.path.join(TAKEOUT, fn))
+                st["filer"] += r["pakket_ut"]
+                st["fantes"] += r["fantes"]
+                st["zip"] += 1
+            except Exception as ex:  # noqa: BLE001
+                st["feil"].append(f"{fn}: {ex}")
+            write(TKSTAT, json.dumps(st, ensure_ascii=False))
+    st.update(kjorer=False, slutt=time.time())
+    write(TKSTAT, json.dumps(st, ensure_ascii=False))
+    event("takeout", f"Google Foto: {st['filer']} bilder/videoer lagt i Felles/Bilder/Google Foto")
+    return st
+
+
 def papirkurv_rydd():
     dager = int(conf()["papirkurv_dager"])
     cut = time.time() - dager * 86400
@@ -1162,6 +1247,21 @@ def main(a):
             return out({"passord": json.load(open(ETC + "/sky.json")).get("passord")})
         except (OSError, ValueError):
             return out({"passord": None})
+    if cmd == "takeout-mappe":
+        os.makedirs(TAKEOUT, exist_ok=True)
+        os.chmod(TAKEOUT, 0o777)
+        return out({"mappe": TAKEOUT})
+    if cmd == "takeout-start":
+        sh(["systemd-run", "--unit=ks-takeout", "--collect", "-p", "Nice=15", "-p", "IOSchedulingClass=idle",
+            "/usr/local/sbin/ks-nas", "takeout-alle"])
+        return out({"ok": True})
+    if cmd == "takeout-alle":
+        return out(takeout_alle())
+    if cmd == "takeout-status":
+        try:
+            return out(json.load(open(TKSTAT)))
+        except (OSError, ValueError):
+            return out({})
     if cmd == "media":
         return out(media_liste())
     if cmd == "plakater":

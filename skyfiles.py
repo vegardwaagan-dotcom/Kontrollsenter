@@ -253,3 +253,87 @@ def stop(jid):
     if j and j.get("proc"):
         j["proc"].terminate()
     return "Stoppet"
+
+
+# ------------------------------------------------------------------ Google Foto via Takeout
+TAKEOUT_URL = "https://takeout.google.com/settings/takeout/custom/photos"
+
+
+def takeout_zips(acct):
+    acct = _check_acct(acct)
+    r = _run(["lsjson", f"{acct}:", "-R", "--files-only", "--fast-list", "--include", "Takeout/**.zip",
+              "--include", "takeout-*.zip"], timeout=600)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or "").strip().splitlines()[-1] if (r.stderr or "").strip() else "fikk ikke søkt")
+    return [{"path": e["Path"], "size": e.get("Size", 0)} for e in json.loads(r.stdout or "[]")]
+
+
+def _nas_ssh_args():
+    import nasctl
+    c = nasctl.cfg()
+    if not c.get("setup") or not os.path.exists(nasctl.KEYFILE):
+        return None
+    args = nasctl._ssh_base(c["host"], c["user"], c.get("port", 22))
+    args[1:1] = ["-i", nasctl.KEYFILE, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes"]
+    if not IS_WIN:
+        nasctl._ensure_master(args)
+    return args
+
+
+def takeout_import(acct):
+    """Send Google Foto-eksporten (Takeout-zip i skyen) rett til NAS-en og pakk den ut der. Returnerer jobb-id."""
+    acct = _check_acct(acct)
+
+    def fn(job):
+        import nasfunk
+        zips = takeout_zips(acct)
+        if not zips:
+            raise RuntimeError("fant ingen Takeout-eksport i skyen ennå – bestill den først (knappen «Bestill eksport»), "
+                               "og vent på e-posten fra Google")
+        tdir = nasfunk.call("takeout-mappe", timeout=60)["mappe"]
+        total = sum(z["size"] for z in zips) or 1
+        done = 0
+        ssh = _nas_ssh_args()
+        for n, z in enumerate(zips, 1):
+            name = os.path.basename(z["path"])
+            job["msg"] = f"Sender {n} av {len(zips)}: {name}"
+            if ssh:                                       # strøm rett til NAS-en – ingenting lagres på PC-en
+                rc = subprocess.Popen([_rc(), "--config", CONF, "cat", f"{acct}:{z['path']}"], stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, **_KW)
+                import shlex
+                dest = f"{tdir}/{name}"
+                sp = subprocess.Popen(ssh + [f"cat > {shlex.quote(dest + '.part')} && mv {shlex.quote(dest + '.part')} "
+                                             f"{shlex.quote(dest)}"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.PIPE, **_KW)
+                while True:
+                    chunk = rc.stdout.read(1 << 20)
+                    if not chunk:
+                        break
+                    sp.stdin.write(chunk)
+                    done += len(chunk)
+                    job["pct"] = min(99, int(done * 100 / total))
+                sp.stdin.close()
+                if rc.wait() != 0 or sp.wait() != 0:
+                    raise RuntimeError(f"kunne ikke sende {name}: " + (sp.stderr.read().decode(errors="replace")[-200:]
+                                                                       if sp.stderr else ""))
+            else:                                         # uten NAS-styring: via PC-en og Samba
+                import nasfiles
+                tmp = tempfile.mkdtemp(dir=_tmp_root())
+                try:
+                    local = os.path.join(tmp, name)
+                    _copy(job, f"{acct}:{z['path']}", local, False)
+                    nasfiles.ensure_dirs("Felles", "Nedlastninger/.takeout")
+                    nasfiles.upload(local, "Felles", "Nedlastninger/.takeout", name)
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
+                done += z["size"]
+                job["pct"] = min(99, int(done * 100 / total))
+        nasfunk.call("takeout-start", timeout=60)
+        return (f"{len(zips)} eksport-fil(er) er på NAS-en – NAS-en pakker ut bildene til Felles/Bilder/Google Foto nå "
+                "(kan ta en stund). Zip-filene i skyen kan slettes etterpå.")
+    return _job("Google Foto → NAS", fn)
+
+
+def takeout_status():
+    import nasfunk
+    return nasfunk.call("takeout-status", timeout=30)

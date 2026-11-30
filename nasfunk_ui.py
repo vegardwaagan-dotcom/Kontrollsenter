@@ -1019,6 +1019,7 @@ class SkyPanel(Gtk.Box):
         self.rm_btn = _btn("Fjern konto", self._remove)
         top.append(self.rm_btn)
         i.append(top)
+        i.append(_btn("📷 Hent bildene fra Google Foto …", self._google_photos))
         bar = Gtk.Box(spacing=6)
         self.up = Gtk.Button(icon_name="go-up-symbolic", tooltip_text=_t("Opp én mappe"))
         self.up.connect("clicked", lambda *_: self._go(self.path.rpartition("/")[0]))
@@ -1149,6 +1150,40 @@ class SkyPanel(Gtk.Box):
             if not j["ferdig"]:
                 box.append(Gtk.ProgressBar(fraction=j.get("pct", 0) / 100))
             self.jobs.append(box)
+
+    def _google_photos(self):
+        import skyfiles
+        acct = self._cur()
+        dlg = Adw.AlertDialog(
+            heading=_t("Bildene fra Google Foto"),
+            body=_t("Google Foto er ikke en del av Google Drive, og Google slipper ikke andre programmer inn i hele "
+                    "bildebiblioteket lenger. Den offisielle veien er en eksport (Google Takeout):\n\n"
+                    "1. Trykk «Bestill eksport». Velg Google Foto, «Legg til i Drive» som leveringsmåte, zip og 50 GB.\n"
+                    "2. Vent på e-posten fra Google (noen timer for store bibliotek).\n"
+                    "3. Trykk «Importer nå» – zip-filene sendes rett fra Drive til NAS-en (ingenting lagres på PC-en) og "
+                    "pakkes ut til Felles/Bilder/Google Foto/<album> med riktig dato på hvert bilde."))
+        st = _lbl(dim=True, small=True)
+        dlg.set_extra_child(st)
+        _bg(skyfiles.takeout_status, lambda r: st.set_label("" if isinstance(r, Exception) or not r else (
+            f"Sist: {r.get('filer', 0)} bilder/videoer fra {r.get('zip', 0)} zip-filer" +
+            (" – pakker ut nå …" if r.get("kjorer") else ""))))
+        dlg.add_response("close", _t("Lukk"))
+        dlg.add_response("order", _t("Bestill eksport"))
+        dlg.add_response("import", _t("Importer nå"))
+        dlg.set_response_appearance("import", Adw.ResponseAppearance.SUGGESTED)
+        if not acct:
+            dlg.set_response_enabled("import", False)
+
+        def resp(_d, r):
+            if r == "order":
+                Gtk.UriLauncher(uri=skyfiles.TAKEOUT_URL).launch(self.get_root(), None, None, None)
+            elif r == "import" and acct:
+                skyfiles.takeout_import(acct)
+                self._draw_jobs()
+                if not self._timer:
+                    self._timer = GLib.timeout_add_seconds(2, self._tick)
+        dlg.connect("response", resp)
+        dlg.present(self.get_root())
 
     def _add(self):
         import skyfiles

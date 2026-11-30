@@ -468,6 +468,10 @@ def do_action(win, a):
         if do == "media_play_pc":                           # spill av på PC-en (VLC)
             import nasmedia
             return True, nasmedia.play(str(a.get("fil") or ""), str(a.get("tittel") or "") or None)
+        if do == "sky_takeout":                             # Google Foto-eksport (Takeout) -> NAS
+            import skyfiles
+            skyfiles.takeout_import(str(a.get("acct") or ""))
+            return True, "Henter Google Foto-eksporten til NAS-en – følg med i lista"
         if do == "sky_stopp":
             import skyfiles
             return True, skyfiles.stop(str(a.get("id") or ""))

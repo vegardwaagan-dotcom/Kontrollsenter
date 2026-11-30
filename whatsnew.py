@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.24", "Bildene fra Google Foto til NAS-en", [
+            "Ny knapp «📷 Hent bildene fra Google Foto» (NAS-disken › Skylagring, og «📷 Google Foto» i mobilappen)",
+            "Google slipper ikke apper inn i hele Google Foto-biblioteket lenger – knappen hjelper deg å bestille Googles "
+            "egen eksport (Takeout) til Drive, og henter den rett til NAS-en uten å fylle PC-en",
+            "NAS-en pakker ut bildene og videoene til Felles/Bilder/Google Foto/<album> med riktig dato på hvert bilde",
+        ]),
     ("1.0.23", "Skylagring: fremdrift og raskere nedlasting", [
             "Rettet: nedlasting fra skyen sto på 0 % – nå vises prosent, antall filer og fart underveis",
             "Raskere med mange små filer (Google Drive): 8 filer om gangen og rask listing",
