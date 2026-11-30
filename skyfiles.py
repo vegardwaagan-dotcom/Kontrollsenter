@@ -19,6 +19,7 @@ CONF = os.path.expanduser("~/.config/systemmonitor/rclone.conf")
 CACHE = os.path.expanduser("~/.cache/systemmonitor/sky")
 TYPES = {"dropbox": "Dropbox", "drive": "Google Drive", "onedrive": "OneDrive"}
 JOBS = {}
+_AUTH = {}
 _KW = {"creationflags": 0x08000000} if IS_WIN else {}
 
 
@@ -63,14 +64,28 @@ def add_account(typ, label=None, on_done=None):
     if typ not in TYPES:
         raise ValueError("velg Dropbox, Google Drive eller OneDrive")
 
+    old = _AUTH.get("p")                                   # en innlogging som henger låser porten (53682)
+    if old and old.poll() is None:
+        old.terminate()
+    if not IS_WIN:
+        subprocess.run(["pkill", "-f", "^/[^ ]*rclone authorize"], capture_output=True)
+
     def work():
         try:
             p = subprocess.Popen([_rc(), "authorize", typ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                  **_KW)
-            out, _ = p.communicate(timeout=600)
+            _AUTH["p"] = p
+            try:
+                out, _ = p.communicate(timeout=300)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                raise RuntimeError("innloggingen ble ikke fullført innen 5 minutter – prøv igjen") from None
             m = re.search(r"--->\s*(\{.*?\})\s*<---End paste", out, re.S)
             if not m:
-                raise RuntimeError("innloggingen ble ikke fullført")
+                if "address already in use" in out:
+                    raise RuntimeError("en annen innlogging var i gang – prøv igjen nå")
+                last = [ln for ln in out.splitlines() if ln.strip() and "NOTICE" not in ln][-1:] or ["ukjent feil"]
+                raise RuntimeError("innloggingen ble ikke fullført: " + re.sub(r"^\S+ \S+ \w+\s*:\s*", "", last[0])[-200:])
             token = m.group(1).strip()
             have = {a["name"] for a in accounts()}
             name = typ if typ not in have else next(f"{typ}{i}" for i in range(2, 50) if f"{typ}{i}" not in have)

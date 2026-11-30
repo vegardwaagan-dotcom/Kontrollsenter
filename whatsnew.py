@@ -13,6 +13,11 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.25", "Skylagring: tilkobling av kontoer", [
+            "Rettet: OneDrive (og andre) kunne ikke kobles til hvis en tidligere innlogging hang i bakgrunnen – en ny "
+            "innlogging stopper nå den gamle først",
+            "Innlogging som ikke fullføres avbrytes etter 5 minutter, og feilmeldingen sier hva som gikk galt",
+        ]),
     ("1.0.24", "Bildene fra Google Foto til NAS-en", [
             "Ny knapp «📷 Hent bildene fra Google Foto» (NAS-disken › Skylagring, og «📷 Google Foto» i mobilappen)",
             "Google slipper ikke apper inn i hele Google Foto-biblioteket lenger – knappen hjelper deg å bestille Googles "
