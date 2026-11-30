@@ -105,6 +105,28 @@ def logged_in(tool):
 # --------------------------------------------------------------------------
 GEMINI_KEY_URL = "https://aistudio.google.com/apikey"
 GEMINI_GONE = "no longer supported for Gemini Code Assist"
+GEMINI_MODEL = "gemini-3.5-flash"       # rask og sjelden overbelastet («auto» velger ofte en travel modell)
+# Er modellen overbelastet hos Google (503), prøves neste – gratisnøkler blir nedprioritert når det er travelt.
+GEMINI_FALLBACK = ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"]
+
+
+class _Run:
+    """Prosessen som kjører nå (byttes når Gemini prøver en annen modell). Stoppes med .terminate()."""
+    def __init__(self, p):
+        self.p, self.stopped = p, False
+
+    def terminate(self):
+        self.stopped = True
+        try:
+            self.p.terminate()
+        except OSError:
+            pass
+
+    def poll(self):
+        return self.p.poll()
+
+    def wait(self, timeout=None):
+        return self.p.wait(timeout)
 
 
 def gemini_key():
@@ -137,8 +159,9 @@ def set_gemini_key(key):
     if not key:
         ksecret.set("gemini_api_key", "")
         return "Gemini-nøkkelen er fjernet"
-    if not key.startswith("AIza") or len(key) < 30 or any(c.isspace() for c in key):
-        raise ValueError("det ser ikke ut som en Gemini API-nøkkel (den starter med «AIza»)")
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9._-]{30,200}", key):      # «AIza…» (gammel) eller «AQ.…» (ny) fra AI Studio
+        raise ValueError("det ser ikke ut som en Gemini API-nøkkel – kopier hele nøkkelen fra AI Studio")
     ksecret.set("gemini_api_key", key, "Kontrollsenter – Gemini API-nøkkel")
     _gemini_auth("gemini-api-key")
     return "Gemini er klar ✓ – nøkkelen er lagret trygt"
@@ -396,7 +419,8 @@ def ask(tool, prompt, folder=None, allow_edit=False, on_text=None, on_done=None,
         if not key:
             raise RuntimeError("Gemini trenger en gratis API-nøkkel – trykk «Legg inn nøkkel» (aistudio.google.com/apikey)")
         _gemini_auth("gemini-api-key")
-        cmd = [b, "-p", f"{rules}\n\n{asked}", "-o", "stream-json"]
+        gem_models = list(dict.fromkeys([cfg().get("gemini_model") or GEMINI_MODEL, *GEMINI_FALLBACK]))
+        cmd = [b, "-p", f"{rules}\n\n{asked}", "-o", "stream-json", "-m", gem_models[0]]
         if allow_edit:
             cmd += ["--approval-mode", "auto_edit"]
         if control:
@@ -420,8 +444,10 @@ def ask(tool, prompt, folder=None, allow_edit=False, on_text=None, on_done=None,
         env["KS_PORT"] = str(remote.PORT)
     except Exception:  # noqa: BLE001
         pass
-    p = subprocess.Popen(cmd, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                         env=env, **kw)
+    def spawn():
+        return subprocess.Popen(cmd, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, env=env, **kw)
+    run = _Run(spawn())
 
     def ev(kind, data):
         if on_event:
@@ -434,8 +460,7 @@ def ask(tool, prompt, folder=None, allow_edit=False, on_text=None, on_done=None,
         if on_text and t:
             on_text(t)
 
-    def pump():
-        got = {"delta": False, "final": None, "tools": set()}
+    def pump(p, got):
         for raw in iter(p.stdout.readline, b""):
             line = raw.decode("utf-8", "replace").strip()
             if not line:
@@ -443,9 +468,27 @@ def ask(tool, prompt, folder=None, allow_edit=False, on_text=None, on_done=None,
             try:
                 j = json.loads(line)
             except ValueError:
+                if tool == "gemini" and got.get("busy"):
+                    continue                                    # resten av Googles feilutskrift
                 if GEMINI_GONE in line:
                     text("✗ Google har stengt innloggingen med Google-konto for Gemini. Lag en gratis API-nøkkel på "
                          f"{GEMINI_KEY_URL} og trykk «Legg inn nøkkel».\n")
+                elif ("high demand" in line or "status 503" in line or "RESOURCE_EXHAUSTED" in line
+                      or "exhausted your daily quota" in line or "TerminalQuotaError" in line
+                      or "exceeded your current quota" in line or "code: 429" in line):
+                    if not got.get("busy"):
+                        got["busy"] = True
+                        if tool == "gemini" and not got["delta"]:
+                            if not getattr(run, "busy_said", False):
+                                run.busy_said = True
+                                text(("⏳ Dagskvoten på denne Gemini-modellen er brukt opp" if "quota" in line else
+                                      "⏳ Gemini er overbelastet hos Google") + " – prøver en annen modell …\n")
+                            try:
+                                p.terminate()                   # ikke vent på Geminis egne forsøk – bytt modell
+                            except OSError:
+                                pass
+                elif line.startswith("Attempt ") and "failed" in line:
+                    pass                                        # Gemini prøver selv på nytt
                 elif "API key not valid" in line or "API_KEY_INVALID" in line:
                     if not got.get("badkey"):
                         got["badkey"] = True
@@ -513,10 +556,26 @@ def ask(tool, prompt, folder=None, allow_edit=False, on_text=None, on_done=None,
                         _save_quota(tool, {"tokens": st["total_tokens"]})
                 elif t == "error":
                     text("✗ " + str(j.get("message") or "feil"))
+    def drive():
+        tried = 0
+        while True:
+            got = {"delta": False, "final": None, "tools": set()}
+            pump(run.p, got)
+            code = run.p.wait()
+            if (tool == "gemini" and got.get("busy") and not got["delta"] and not run.stopped
+                    and tried + 1 < len(gem_models)):
+                tried += 1
+                cmd[cmd.index("-m") + 1] = gem_models[tried]
+                run.p = spawn()
+                continue
+            break
+        if tool == "gemini" and got.get("busy") and not got["delta"] and not run.stopped:
+            text("✗ Alle Gemini-modellene er opptatt eller har brukt opp gratiskvoten for i dag. Den nullstilles hver "
+                 "natt (ca. kl. 09). For mer kvote: slå på betaling for nøkkelen på aistudio.google.com – eller "
+                 "bytt til Claude eller Codex øverst.\n")
         if not got["delta"] and got["final"]:
             text(str(got["final"]))
-        code = p.wait()
         if on_done:
             on_done(code)
-    threading.Thread(target=pump, daemon=True).start()
-    return p
+    threading.Thread(target=drive, daemon=True).start()
+    return run

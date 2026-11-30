@@ -967,7 +967,7 @@ class AiPage(Gtk.Box):
             body=i18n.tr("Google har stengt innloggingen med Google-konto i Gemini-programmet. Lag en gratis "
                          "API-nøkkel i Google AI Studio (trykk «Hent nøkkel», logg inn med Google-kontoen og velg "
                          "«Create API key»), og lim den inn her. Nøkkelen lagres trygt i nøkkelringen."))
-        e = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="AIza…", activates_default=True)
+        e = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="AQ.… eller AIza…", activates_default=True)
         dlg.set_extra_child(e)
         dlg.add_response("cancel", i18n.tr("Avbryt"))
         dlg.add_response("get", i18n.tr("Hent nøkkel"))

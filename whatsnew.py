@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.17", "Gemini: nye nøkler og automatisk modellbytte", [
+            "Godtar Googles nye API-nøkler (de som starter med «AQ.») – før ble de avvist som feil",
+            "Er en Gemini-modell overbelastet eller har brukt opp gratiskvoten for dagen, prøver Kontrollsenter "
+            "neste modell av seg selv – svaret kommer på sekunder i stedet for etter flere minutters venting",
+            "Er alle modellene opptatt, får du én tydelig beskjed (kvoten nullstilles hver natt) i stedet for Googles feilutskrift",
+        ]),
     ("1.0.16", "Gemini virker igjen", [
             "Google har stengt innloggingen med Google-konto i Gemini-programmet («This client is no longer supported»). "
             "Gemini bruker nå en gratis API-nøkkel fra Google AI Studio: trykk «Legg inn nøkkel» i AI-fanen "

@@ -125,7 +125,7 @@ $("#ai-tool").onchange = async () => {
 async function aiGeminiKey() {
   if (await confirmDlg("Gemini trenger en gratis API-nøkkel fra Google AI Studio. Åpne siden nå? (Logg inn med Google-kontoen og velg «Create API key», kopier nøkkelen og kom tilbake hit.)"))
     window.open("https://aistudio.google.com/apikey", "_blank");
-  const key = prompt("Lim inn Gemini API-nøkkelen (starter med «AIza»):", "");
+  const key = prompt("Lim inn Gemini API-nøkkelen (starter med «AQ.» eller «AIza»):", "");
   if (!key || !key.trim()) return;
   const r = await act({ a: "aigemkey", key: key.trim() }, true);
   toast(r && r.ok ? r.msg : "Feil: " + ((r && r.msg) || "ukjent"));
