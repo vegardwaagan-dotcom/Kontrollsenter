@@ -1,0 +1,870 @@
+#!/usr/bin/python3
+"""ks-nas – Kontrollsenter sitt verktøy på NAS-en (Debian 12, Seagate Personal Cloud).
+
+Kjøres som root (Kontrollsenter kaller det over SSH med sudo). Alle innstillinger i /etc/kontrollsenter/nas.json.
+Kommandoer (svarer med JSON):
+  apply                  bruk innstillingene (Samba-papirkurv og logg, DLNA, torrent, SMART, spinndown, oppdateringer)
+  status                 oversikt over alle funksjonene
+  set JSON               endre innstillinger (slås sammen med de gamle) og bruk dem
+  natt                   nattjobb: plassoversikt, tøm gammel papirkurv
+  tick                   hvert 5. min: leggetid (stenger delingene for valgte enheter)
+  plass                  lag plassoversikten nå
+  finn TEKST             søk etter filer (plocate)
+  logg [N]               hvem har slettet/flyttet/laget hva (Samba)
+  hent URL [MAPPE]       last ned en fil på NAS-en ; hent-liste ; hent-stopp ID
+  vekk MAC               vekk en PC (Wake-on-LAN)
+  del-lag DELING STI TIMER   delelenke ; del-liste ; del-slett TOKEN ; gjenopprett DELING STI (fra papirkurven)
+  papirkurv              innhold i papirkurvene ; papirkurv-tøm
+  smart                  diskhelse og selvtester ; smart-test (start lang test nå)
+  sorter ID              sorter en ferdig torrent nå ; torrent-ferdig (kalles av Transmission)
+  varsler                hendelser til Kontrollsenter (SMART o.l.) – tømmes når de er lest
+"""
+import datetime
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+DATA = "/srv/dev-disk-by-uuid-e5f95e97-cbf4-41b6-a2ed-c443f6d88aaa"
+FELLES = DATA + "/Felles"
+ETC = "/etc/kontrollsenter"
+CONF = ETC + "/nas.json"
+VAR = "/var/lib/kontrollsenter"
+SMB = "/etc/samba/smb.conf"
+LEGGETID = "/etc/samba/ks-leggetid.conf"
+TR = "/etc/transmission-daemon/settings.json"
+DEFAULTS = {
+    "papirkurv": True, "papirkurv_dager": 30,
+    "logg": True,
+    "dlna": True, "dlna_navn": "NAS",
+    "torrent_sorter": True, "torrent_slippmappe": True,
+    "skilpadde_tidsplan": True, "skilpadde_fra": "18:00", "skilpadde_til": "23:00",
+    "spinndown_min": 60,
+    "auto_oppdater": True, "omstart_kl": "04:00",
+    "leggetid": False, "leggetid_fra": "22:00", "leggetid_til": "07:00", "leggetid_ip": [],
+    "smart_varsel_temp": 55,
+    "kvoter": {},                 # {"William": 500} – GB per deling, Kontrollsenter varsler ved 90 %
+    "ukesrapport": True,
+}
+
+
+def out(x):
+    print(json.dumps(x, ensure_ascii=False))
+
+
+def sh(cmd, timeout=120, **kw):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
+    except (OSError, subprocess.SubprocessError) as e:
+        return subprocess.CompletedProcess(cmd, 1, "", str(e))
+
+
+def conf():
+    c = dict(DEFAULTS)
+    try:
+        with open(CONF) as f:
+            c.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+    return c
+
+
+def save_conf(c):
+    os.makedirs(ETC, exist_ok=True)
+    tmp = CONF + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(c, f, indent=1, ensure_ascii=False)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, CONF)
+
+
+def write(path, text, mode=0o644):
+    old = None
+    try:
+        old = open(path).read()
+    except OSError:
+        pass
+    if old == text:
+        return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".ks-tmp", "w") as f:
+        f.write(text)
+    os.chmod(path + ".ks-tmp", mode)
+    os.replace(path + ".ks-tmp", path)
+    return True
+
+
+def hm(s):
+    h, m = (int(x) for x in str(s).split(":"))
+    return h * 60 + m
+
+
+def in_window(fra, til, now=None):
+    now = now or datetime.datetime.now()
+    t, a, b = now.hour * 60 + now.minute, hm(fra), hm(til)
+    return a <= t < b if a <= b else (t >= a or t < b)
+
+
+def event(kind, text):
+    os.makedirs(VAR, exist_ok=True)
+    p = VAR + "/varsler.json"
+    try:
+        ev = json.load(open(p))
+    except (OSError, ValueError):
+        ev = []
+    ev.append({"t": time.time(), "kind": kind, "text": text})
+    write(p, json.dumps(ev[-50:], ensure_ascii=False))
+
+
+# ------------------------------------------------------------------ Samba: papirkurv, logg, leggetid
+def _smb_global(c):
+    s = open(SMB).read()
+    m = re.search(r"(?ms)^\[global\]\n(.*?)(?=^\[)", s)
+    body = m.group(1)
+    keys = ("vfs objects", "recycle:", "full_audit:", "include")
+    lines = [ln for ln in body.rstrip("\n").split("\n")
+             if not ln.strip().lower().startswith(keys) and "Kontrollsenter-funksjoner" not in ln]
+    vfs = [v for v, on in (("recycle", c["papirkurv"]), ("full_audit", c["logg"])) if on]
+    add = ["   # Kontrollsenter-funksjoner (styres fra appen – endres av ks-nas)"]
+    if vfs:
+        add.append("   vfs objects = " + " ".join(vfs))
+    if c["papirkurv"]:
+        add += ["   recycle:repository = .papirkurv/%U", "   recycle:keeptree = yes", "   recycle:versions = yes",
+                "   recycle:touch = yes", "   recycle:directory_mode = 0777", "   recycle:subdir_mode = 0777",
+                "   recycle:exclude = *.tmp,*.part,*.!qB,~$*,.~lock*", "   recycle:exclude_dir = .papirkurv,tmp,temp"]
+    if c["logg"]:
+        add += ["   full_audit:prefix = %u|%I|%S", "   full_audit:success = unlinkat renameat mkdirat",
+                "   full_audit:failure = none", "   full_audit:facility = local5", "   full_audit:priority = notice"]
+    add.append("   include = " + LEGGETID)
+    s = s[:m.start(1)] + "\n".join(lines + add).rstrip() + "\n\n" + s[m.end(1):]
+    if not os.path.exists(LEGGETID):
+        write(LEGGETID, "")
+    if write(SMB + ".ks-ny", s):
+        pass
+    r = sh(["testparm", "-s", SMB + ".ks-ny"])
+    if r.returncode != 0:
+        os.remove(SMB + ".ks-ny")
+        return "samba: ugyldig oppsett – beholdt det gamle"
+    changed = s != open(SMB).read()
+    os.replace(SMB + ".ks-ny", SMB)
+    if changed:
+        sh(["smbcontrol", "smbd", "reload-config"])
+    return "samba ok"
+
+
+def tick():
+    c = conf()
+    ips = [ip for ip in c.get("leggetid_ip") or [] if re.fullmatch(r"[\d.:a-fA-F/]+", ip)]
+    deny = c.get("leggetid") and ips and in_window(c["leggetid_fra"], c["leggetid_til"])
+    text = ("# Kontrollsenter: leggetid – disse enhetene stenges ute fra NAS-en nå\nhosts deny = " + " ".join(ips) + "\n"
+            if deny else "")
+    if write(LEGGETID, text):
+        sh(["smbcontrol", "smbd", "reload-config"])
+        if deny:                                         # steng åpne forbindelser fra disse enhetene
+            st = sh(["smbstatus", "-p", "-j"]).stdout
+            try:
+                for s in (json.loads(st).get("sessions") or {}).values():
+                    if s.get("remote_machine") in ips or s.get("hostname") in ips:
+                        pid = (s.get("server_id") or {}).get("pid")
+                        if pid:
+                            sh(["kill", str(pid)])
+            except ValueError:
+                pass
+    return {"leggetid_aktiv": bool(deny)}
+
+
+# ------------------------------------------------------------------ DLNA (minidlna)
+def _dlna(c):
+    if not c["dlna"]:
+        sh(["systemctl", "disable", "--now", "minidlna"])
+        return "dlna av"
+    if not shutil.which("minidlnad"):
+        r = sh(["apt-get", "-y", "-q", "install", "minidlna"], timeout=900,
+               env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
+        if r.returncode != 0:
+            return "dlna: kunne ikke installeres"
+    for d in ("Filmer", "Serier", "Bilder", "Musikk"):
+        os.makedirs(f"{FELLES}/{d}", exist_ok=True)
+    name = re.sub(r"[^\w .-]", "", c.get("dlna_navn") or "NAS")[:40] or "NAS"
+    cfg = (f"# Kontrollsenter: filmer, serier, bilder og musikk på TV-en (DLNA)\n"
+           f"media_dir=V,{FELLES}/Filmer\nmedia_dir=V,{FELLES}/Serier\nmedia_dir=P,{FELLES}/Bilder\n"
+           f"media_dir=A,{FELLES}/Musikk\nmedia_dir=V,{FELLES}/Nedlastninger\nfriendly_name={name}\ndb_dir=/var/cache/minidlna\n"
+           "log_dir=/var/log/minidlna\nlog_level=general,artwork,database,inotify,scanner,metadata,http,ssdp,tivo=warn\n"
+           "network_interface=eth0\nport=8200\ninotify=yes\nalbum_art_names=Cover.jpg/cover.jpg/Folder.jpg/folder.jpg/poster.jpg\n"
+           "strict_dlna=no\nnotify_interval=300\nmax_connections=8\nroot_container=B\n")
+    ch = write("/etc/minidlna.conf", cfg)
+    write("/etc/systemd/system/minidlna.service.d/50-kontrollsenter.conf",
+          "[Service]\nNice=10\nIOSchedulingClass=idle\nCPUWeight=50\n")
+    sh(["systemctl", "daemon-reload"])
+    sh(["systemctl", "enable", "minidlna"])
+    sh(["systemctl", "restart" if ch else "start", "minidlna"])
+    return "dlna ok"
+
+
+# ------------------------------------------------------------------ Transmission: slippmappe, tidsplan, sortering
+def _rpc_creds():
+    """Kopier Kontrollsenters RPC-passord så sorteringsskriptet (bruker debian-transmission) kan flytte torrenter."""
+    src = None
+    for home in ("/home/Vegard", "/home/vegard"):
+        p = home + "/.config/kontrollsenter/transmission.json"
+        if os.path.exists(p):
+            src = p
+    if src:
+        dst = ETC + "/rpc.json"
+        shutil.copyfile(src, dst)
+        try:
+            import pwd
+            u = pwd.getpwnam("debian-transmission")
+            os.chown(dst, u.pw_uid, u.pw_gid)
+        except (KeyError, OSError):
+            pass
+        os.chmod(dst, 0o600)
+
+
+def _transmission(c):
+    if not os.path.exists(TR):
+        return "transmission mangler"
+    os.makedirs(f"{FELLES}/Torrent", exist_ok=True)
+    os.chmod(f"{FELLES}/Torrent", 0o777)
+    _rpc_creds()
+    d = json.load(open(TR))
+    want = {"watch-dir-enabled": bool(c["torrent_slippmappe"]), "watch-dir": f"{FELLES}/Torrent",
+            "trash-original-torrent-files": False,
+            "alt-speed-time-enabled": bool(c["skilpadde_tidsplan"]),
+            "alt-speed-time-begin": hm(c["skilpadde_fra"]), "alt-speed-time-end": hm(c["skilpadde_til"]),
+            "alt-speed-time-day": 127,
+            "script-torrent-done-enabled": bool(c["torrent_sorter"]),
+            "script-torrent-done-filename": "/usr/local/sbin/ks-nas-torrent-ferdig"}
+    if all(d.get(k) == v for k, v in want.items()):
+        return "transmission ok"
+    sh(["systemctl", "stop", "transmission-daemon"])
+    time.sleep(2)
+    d = json.load(open(TR))
+    d.update(want)
+    write(TR, json.dumps(d, indent=4), 0o600)
+    try:
+        import pwd
+        u = pwd.getpwnam("debian-transmission")
+        os.chown(TR, u.pw_uid, u.pw_gid)
+    except (KeyError, OSError):
+        pass
+    sh(["systemctl", "start", "transmission-daemon"])
+    return "transmission ok"
+
+
+VIDEO = (".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".wmv", ".webm")
+
+
+def _pretty(s):
+    s = re.sub(r"[._]+", " ", s).strip(" -[]()")
+    return re.sub(r"\s{2,}", " ", s)
+
+
+def classify(name):
+    """«Chuck (2007) S01-S05 …» -> («Serier», «Chuck», None) ; «Movie.2026.1080p…» -> («Filmer», «Movie (2026)»)."""
+    base = re.sub(r"\.(mkv|mp4|avi|m4v|mov|ts|wmv|webm)$", "", name, flags=re.I)
+    m = re.search(r"(?i)^(.*?)[\s._\-\[(]+S(\d{1,2})(?:\s*-\s*S?(\d{1,2}))?(?:E\d{1,3}|[\s._\-\])]|$)", base) or \
+        re.search(r"(?i)^(.*?)[\s._\-]+(?:Season|Sesong)[\s._]?(\d{1,2})", base)
+    if m:
+        show = re.sub(r"[\s._(\[]*\b(19|20)\d{2}\b[)\]]?\s*$", "", _pretty(m.group(1))).strip() or _pretty(m.group(1))
+        rng = m.lastindex and m.lastindex >= 3 and m.group(3)
+        return "Serier", show, None if rng else int(m.group(2))
+    y = re.search(r"^(.*?)[\s._\-\[(]+((?:19|20)\d{2})(?:[\s._\-\])]|$)", base)
+    if y and _pretty(y.group(1)):
+        return "Filmer", f"{_pretty(y.group(1))} ({y.group(2)})", None
+    return None, None, None
+
+
+def _rpc(method, args):
+    import base64
+    import urllib.request
+    try:
+        cr = json.load(open(ETC + "/rpc.json"))
+    except (OSError, ValueError):
+        cr = {}
+    url = f"http://127.0.0.1:{cr.get('port', 9091)}{cr.get('url', '/transmission/')}rpc"
+    h = {"Content-Type": "application/json"}
+    if cr.get("user"):
+        h["Authorization"] = "Basic " + base64.b64encode(f"{cr['user']}:{cr.get('password', '')}".encode()).decode()
+    data = json.dumps({"method": method, "arguments": args}).encode()
+    for _ in range(2):
+        try:
+            return json.load(urllib.request.urlopen(urllib.request.Request(url, data, h), timeout=30))
+        except urllib.error.HTTPError as e:
+            if e.code != 409:
+                raise
+            h["X-Transmission-Session-Id"] = e.headers.get("X-Transmission-Session-Id", "")
+    return {}
+
+
+def sort_torrent(tid, name, tdir, force=False):
+    c = conf()
+    if not (c["torrent_sorter"] or force):
+        return {"flyttet": False, "grunn": "sortering er av"}
+    if os.path.realpath(tdir) != os.path.realpath(f"{FELLES}/Nedlastninger") and not force:
+        return {"flyttet": False, "grunn": "lagret et annet sted enn Nedlastninger"}
+    kind, title, season = classify(name)
+    if not kind:
+        return {"flyttet": False, "grunn": "kjente ikke igjen film eller serie"}
+    dest = f"{FELLES}/{kind}/{title}" + (f"/Sesong {season}" if season else "")
+    os.makedirs(dest, exist_ok=True)
+    for p in (f"{FELLES}/{kind}", f"{FELLES}/{kind}/{title}", dest):
+        try:
+            os.chmod(p, 0o777)
+        except OSError:
+            pass
+    _rpc("torrent-set-location", {"ids": [int(tid)], "location": dest, "move": True})
+    event("torrent", f"Sortert: {name} → {kind}/{title}" + (f"/Sesong {season}" if season else ""))
+    return {"flyttet": True, "til": dest}
+
+
+# ------------------------------------------------------------------ SMART, spinndown, oppdateringer, tidsur
+def _smart(c):
+    if not shutil.which("smartd"):
+        return "smartmontools mangler"
+    write("/usr/local/sbin/ks-nas-smartvarsel",
+          "#!/bin/sh\n# smartd -> Kontrollsenter-varsel\n/usr/local/sbin/ks-nas varsel-smart \"$SMARTD_FAILTYPE\" \"$SMARTD_MESSAGE\"\n",
+          0o755)
+    t = int(c.get("smart_varsel_temp") or 55)
+    write("/etc/smartd.conf",
+          "# Kontrollsenter: kort test hver natt kl. 02, lang test første søndag i måneden kl. 03\n"
+          f"/dev/sda -a -o on -S on -n standby,q -s (S/../.././02|L/../(0[1-7])/7/03) -W 4,{t},{t + 5} "
+          "-m <nomailer> -M exec /usr/local/sbin/ks-nas-smartvarsel\n")
+    sh(["systemctl", "enable", "smartmontools"])
+    sh(["systemctl", "restart", "smartmontools"])
+    return "smart ok"
+
+
+def _spinndown(c):
+    mins = int(c.get("spinndown_min") or 0)
+    val = 0 if mins <= 0 else (mins * 60 // 5 if mins <= 20 else min(251, 240 + mins // 30))
+    write("/etc/udev/rules.d/61-kontrollsenter-spinndown.rules",
+          f'ACTION=="add", KERNEL=="sda", RUN+="/sbin/hdparm -S {val} /dev/sda"\n')
+    sh(["/sbin/hdparm", "-S", str(val), "/dev/sda"])
+    return f"spinndown {mins} min"
+
+
+def _oppdater(c):
+    p = "/etc/apt/apt.conf.d/52kontrollsenter"
+    if not c["auto_oppdater"]:
+        if os.path.exists(p):
+            os.remove(p)
+        return "oppdateringer manuelt"
+    write(p, "// Kontrollsenter: sikkerhetsoppdateringer og feilrettinger om natta, omstart bare når det trengs\n"
+             'Unattended-Upgrade::Origins-Pattern { "origin=Debian,codename=${distro_codename},label=Debian-Security";\n'
+             '  "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";\n'
+             '  "origin=Debian,codename=${distro_codename}-updates";\n'
+             '  "origin=Debian,codename=${distro_codename},label=Debian"; "origin=Tailscale"; };\n'
+             'Unattended-Upgrade::Remove-Unused-Dependencies "true";\n'
+             'Unattended-Upgrade::Automatic-Reboot "true";\n'
+             f'Unattended-Upgrade::Automatic-Reboot-Time "{c["omstart_kl"]}";\n'
+             'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n')
+    return "oppdateringer automatisk"
+
+
+def _timers():
+    write("/etc/systemd/system/ks-nas-natt.service",
+          "[Unit]\nDescription=Kontrollsenter: nattjobb (plassoversikt, papirkurv)\n[Service]\nType=oneshot\n"
+          "Nice=15\nIOSchedulingClass=idle\nExecStart=/usr/local/sbin/ks-nas natt\n")
+    write("/etc/systemd/system/ks-nas-natt.timer",
+          "[Unit]\nDescription=Kontrollsenter: nattjobb\n[Timer]\nOnCalendar=*-*-* 03:30\nPersistent=true\n"
+          "RandomizedDelaySec=10min\n[Install]\nWantedBy=timers.target\n")
+    write("/etc/systemd/system/ks-nas-tick.service",
+          "[Unit]\nDescription=Kontrollsenter: leggetid\n[Service]\nType=oneshot\nExecStart=/usr/local/sbin/ks-nas tick\n")
+    write("/etc/systemd/system/ks-nas-tick.timer",
+          "[Unit]\nDescription=Kontrollsenter: leggetid hvert 5. minutt\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=5min\n"
+          "[Install]\nWantedBy=timers.target\n")
+    write("/etc/systemd/system/ks-del.service",
+          "[Unit]\nDescription=Kontrollsenter: delelenker (bare hjemmenettet og Tailscale)\nAfter=network-online.target\n"
+          "[Service]\nExecStart=/usr/local/sbin/ks-del-server\nNice=10\nRestart=on-failure\nUser=root\n"
+          "[Install]\nWantedBy=multi-user.target\n")
+    sh(["systemctl", "daemon-reload"])
+    for u in ("ks-nas-natt.timer", "ks-nas-tick.timer", "ks-del.service"):
+        sh(["systemctl", "enable", "--now", u])
+    return "tidsur ok"
+
+
+def _plocate():
+    if not shutil.which("plocate"):
+        sh(["apt-get", "-y", "-q", "install", "plocate"], timeout=900, env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
+    p = "/etc/updatedb.conf"
+    try:
+        s = open(p).read()
+        if ".papirkurv" not in s:
+            s = re.sub(r'PRUNENAMES="([^"]*)"', lambda m: f'PRUNENAMES="{m.group(1)} .papirkurv"', s) \
+                if "PRUNENAMES" in s else s + 'PRUNENAMES=".git .papirkurv"\n'
+            write(p, s)
+    except OSError:
+        pass
+    return "søk ok" if shutil.which("plocate") else "søk: plocate mangler"
+
+
+def apply():
+    c = conf()
+    res = [_smb_global(c), _dlna(c), _transmission(c), _smart(c), _spinndown(c), _oppdater(c), _timers(), _plocate()]
+    tick()
+    return {"ok": True, "resultat": res}
+
+
+# ------------------------------------------------------------------ plass og papirkurv
+def _du(path):
+    r = sh(["du", "-sxb", path], timeout=3600)
+    try:
+        return int(r.stdout.split()[0])
+    except (IndexError, ValueError):
+        return 0
+
+
+def shares():
+    out_, name = {}, None
+    for ln in open(SMB):
+        s = ln.strip()
+        if s.startswith("[") and s.endswith("]"):
+            name = s[1:-1] if s.lower() not in ("[global]", "[public]") else None
+        elif name and s.lower().startswith("path") and "=" in s:
+            out_[name] = s.split("=", 1)[1].strip().rstrip("/")
+    return out_
+
+
+def plass():
+    res = {"t": time.time(), "delinger": {}, "mapper": [], "dubletter": [], "papirkurv": 0}
+    st = os.statvfs(DATA)
+    res["total"], res["ledig"] = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+    for name, root in shares().items():
+        if not os.path.isdir(root):
+            continue
+        res["delinger"][name] = _du(root)
+        try:
+            for e in os.scandir(root):
+                if e.is_dir(follow_symlinks=False) and e.name != ".papirkurv":
+                    res["mapper"].append({"deling": name, "mappe": e.name, "b": _du(e.path)})
+                elif e.name == ".papirkurv":
+                    res["papirkurv"] += _du(e.path)
+        except OSError:
+            pass
+    res["mapper"].sort(key=lambda x: -x["b"])
+    # dubletter: filer over 100 MB med samme størrelse og lik start/slutt (rask sjekk)
+    by = {}
+    for root in shares().values():
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if d != ".papirkurv"]
+            for fn in fns:
+                p = os.path.join(dp, fn)
+                try:
+                    sz = os.path.getsize(p)
+                except OSError:
+                    continue
+                if sz >= 100 * 1024 * 1024:
+                    by.setdefault(sz, []).append(p)
+    for sz, ps in by.items():
+        if len(ps) < 2:
+            continue
+        groups = {}
+        for p in ps:
+            try:
+                with open(p, "rb") as f:
+                    h = hashlib.sha1(f.read(1 << 20))
+                    f.seek(-(1 << 20), 2)
+                    h.update(f.read(1 << 20))
+                groups.setdefault(h.hexdigest(), []).append(p[len(DATA) + 1:])
+            except OSError:
+                pass
+        for g in groups.values():
+            if len(g) > 1:
+                res["dubletter"].append({"b": sz, "filer": g})
+    res["dubletter"].sort(key=lambda x: -x["b"] * (len(x["filer"]) - 1))
+    os.makedirs(VAR, exist_ok=True)
+    write(VAR + "/plass.json", json.dumps(res, ensure_ascii=False))
+    return res
+
+
+def papirkurv(empty=False):
+    items, total = [], 0
+    for name, root in shares().items():
+        pk = root + "/.papirkurv"
+        if not os.path.isdir(pk):
+            continue
+        if empty:
+            shutil.rmtree(pk, ignore_errors=True)
+            continue
+        for dp, _dns, fns in os.walk(pk):
+            for fn in fns:
+                p = os.path.join(dp, fn)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                total += st.st_size
+                items.append({"deling": name, "sti": p[len(pk) + 1:], "b": st.st_size, "t": st.st_mtime})
+    items.sort(key=lambda x: -x["t"])
+    return {"filer": items[:300], "antall": len(items), "b": total}
+
+
+def papirkurv_rydd():
+    dager = int(conf()["papirkurv_dager"])
+    cut = time.time() - dager * 86400
+    n = 0
+    for root in shares().values():
+        pk = root + "/.papirkurv"
+        for dp, dns, fns in os.walk(pk, topdown=False):
+            for fn in fns:
+                p = os.path.join(dp, fn)
+                try:
+                    if os.path.getmtime(p) < cut:
+                        os.remove(p)
+                        n += 1
+                except OSError:
+                    pass
+            if dp != pk:
+                try:
+                    os.rmdir(dp)
+                except OSError:
+                    pass
+    return n
+
+
+# ------------------------------------------------------------------ søk, logg, smart
+def finn(q):
+    q = q.strip()
+    if len(q) < 2:
+        return {"treff": []}
+    if shutil.which("plocate"):
+        r = sh(["plocate", "-i", "-l", "300", "--", q], timeout=30)
+        hits = [ln for ln in r.stdout.splitlines() if ln.startswith(DATA) and "/.papirkurv/" not in ln]
+    else:
+        r = sh(["find", DATA, "-xdev", "-iname", f"*{q}*", "-not", "-path", "*/.papirkurv/*"], timeout=120)
+        hits = r.stdout.splitlines()[:300]
+    sh_map = sorted(shares().items(), key=lambda kv: -len(kv[1]))
+    res = []
+    for h in hits[:300]:
+        for name, root in sh_map:
+            if h == root or h.startswith(root + "/"):
+                res.append({"deling": name, "sti": h[len(root) + 1:], "dir": os.path.isdir(h)})
+                break
+    return {"treff": res}
+
+
+def _short(p):
+    p = p.replace("/./", "/")
+    for name, root in sorted(shares().items(), key=lambda kv: -len(kv[1])):
+        if p == root or p.startswith(root + "/"):
+            return f"{name}/{p[len(root) + 1:]}".rstrip("/")
+    return p
+
+
+def logg(n=200):
+    r = sh(["journalctl", "-t", "smbd_audit", "-n", str(n), "-o", "json", "--no-pager"], timeout=60)
+    ops = {"unlinkat": "slettet", "renameat": "flyttet/ga nytt navn", "mkdirat": "laget mappe"}
+    res = []
+    for ln in r.stdout.splitlines():
+        try:
+            j = json.loads(ln)
+            msg = j.get("MESSAGE", "")
+            if isinstance(msg, list):
+                msg = bytes(msg).decode("utf-8", "replace")
+            parts = msg.split("|")
+            if len(parts) < 6:
+                continue
+            u, ip, share, op, ok = parts[:5]
+            paths = [_short(x) for x in parts[5:]]
+            if op == "mkdirat" and "/.papirkurv" in "|".join(parts[5:]) or "/.papirkurv" in parts[5]:
+                continue                                  # papirkurvens egne mapper
+            hva, sti = ops.get(op, op), paths[0] if paths else ""
+            if op == "renameat" and len(parts) > 6:
+                if "/.papirkurv/" in parts[6]:
+                    hva = "slettet (ligger i papirkurven)"
+                else:
+                    sti = f"{paths[0]} → {paths[1]}"
+            res.append({"t": int(j.get("__REALTIME_TIMESTAMP", 0)) / 1e6, "bruker": "gjest" if u == "nobody" else u,
+                        "ip": ip, "deling": share, "hva": hva, "sti": sti, "ok": ok == "ok"})
+        except (ValueError, TypeError):
+            continue
+    return {"hendelser": res[::-1]}
+
+
+def smart():
+    r = sh(["smartctl", "-H", "-A", "-l", "selftest", "-j", "/dev/sda"], timeout=60)
+    try:
+        d = json.loads(r.stdout)
+    except ValueError:
+        return {"feil": "smartctl svarte ikke"}
+    attrs = {a["name"]: a.get("raw", {}).get("value") for a in (d.get("ata_smart_attributes") or {}).get("table", [])}
+    tests = [{"type": (t.get("type") or {}).get("string"), "status": (t.get("status") or {}).get("string"),
+              "timer": t.get("lifetime_hours")} for t in ((d.get("ata_smart_self_test_log") or {}).get("standard") or {}).get("table", [])[:5]]
+    return {"ok": (d.get("smart_status") or {}).get("passed"), "temp": (d.get("temperature") or {}).get("current"),
+            "timer": (d.get("power_on_time") or {}).get("hours"), "modell": d.get("model_name"),
+            "omallokert": attrs.get("Reallocated_Sector_Ct"), "ventende": attrs.get("Current_Pending_Sector"),
+            "ukorrigerbare": attrs.get("Offline_Uncorrectable"), "tester": tests}
+
+
+# ------------------------------------------------------------------ hent, vekk, del
+def hent(url, folder=None):
+    if not re.match(r"^https?://", url or "") or len(url) > 4000 or any(c in url for c in "\n\r\x00 "):
+        raise ValueError("ugyldig lenke")
+    dest = folder or f"{FELLES}/Nedlastninger"
+    if not os.path.realpath(dest).startswith(DATA):
+        raise ValueError("mappa må være på NAS-disken")
+    os.makedirs(VAR + "/hent", exist_ok=True)
+    os.chmod(VAR + "/hent", 0o1777)                         # wget kjører som «nobody» og skriver loggen sin her
+    jid = time.strftime("%Y%m%d%H%M%S") + secrets.token_hex(2)
+    log = f"{VAR}/hent/{jid}.log"
+    meta = {"id": jid, "url": url, "mappe": dest, "t": time.time()}
+    write(f"{VAR}/hent/{jid}.json", json.dumps(meta, ensure_ascii=False))
+    r = sh(["systemd-run", f"--unit=ks-hent-{jid}", "-p", "Nice=15", "-p", "IOSchedulingClass=idle",
+            "-p", "User=debian-transmission", "-p", "UMask=0002", "--", "/usr/bin/wget", "-c", "--content-disposition", "--trust-server-names",
+            "--progress=dot:mega", "-o", log, "-P", dest, url])
+    if not os.stat(dest).st_mode & 0o002:                  # wget kjører som torrent-brukeren – mappa må være skrivbar
+        os.chmod(dest, os.stat(dest).st_mode | 0o777)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "kunne ikke starte nedlastingen")
+    return {"id": jid}
+
+
+def hent_liste():
+    res = []
+    d = VAR + "/hent"
+    if not os.path.isdir(d):
+        return {"jobber": res}
+    for fn in sorted(os.listdir(d), reverse=True):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            m = json.load(open(f"{d}/{fn}"))
+        except (OSError, ValueError):
+            continue
+        st = sh(["systemctl", "show", f"ks-hent-{m['id']}", "-p", "ActiveState,Result", "--value"]).stdout.split()
+        pct, name, why = None, None, None
+        try:
+            txt = open(f"{d}/{m['id']}.log", errors="replace").read()
+            p = re.findall(r"(\d{1,3})%", txt)
+            pct = int(p[-1]) if p else None
+            n = re.findall(r"Saving to: [‘'\"](.+?)[’'\"]", txt)
+            name = os.path.basename(n[-1]) if n else None
+            if "saved [" in txt or "fully retrieved" in txt:
+                pct = 100
+            e = re.findall(r"ERROR (\d+: [^\n]+)|(unable to resolve host address[^\n]*)|(Connection refused)", txt)
+            if e:
+                why = next(x for x in e[-1] if x).strip().rstrip(".")
+        except OSError:
+            pass
+        state = (st[0] if st else "inactive")
+        res.append({**m, "aktiv": state == "active", "prosent": pct, "fil": name, "grunn": why,
+                    "feil": state == "failed" or (st[1:] and st[1] not in ("success", "")) and pct != 100})
+        if len(res) >= 30:
+            break
+    return {"jobber": res}
+
+
+def hent_stopp(jid):
+    if not re.fullmatch(r"[0-9a-f]{18}", jid):
+        raise ValueError("ugyldig id")
+    sh(["systemctl", "stop", f"ks-hent-{jid}"])
+    return {"ok": True}
+
+
+def vekk(mac):
+    m = re.fullmatch(r"([0-9a-fA-F]{2})[:-]?" * 5 + r"([0-9a-fA-F]{2})", mac.strip())
+    if not m:
+        raise ValueError("ugyldig MAC-adresse")
+    raw = bytes.fromhex(re.sub(r"[^0-9a-fA-F]", "", mac))
+    pkt = b"\xff" * 6 + raw * 16
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    for addr in ("255.255.255.255", "192.168.1.255"):
+        for port in (9, 7):
+            try:
+                s.sendto(pkt, (addr, port))
+            except OSError:
+                pass
+    return {"ok": True}
+
+
+DEL = VAR + "/del.json"
+
+
+def _del_load():
+    try:
+        return json.load(open(DEL))
+    except (OSError, ValueError):
+        return {}
+
+
+def _in_share(share, rel):
+    root = shares().get(share)
+    if not root:
+        raise ValueError("ukjent deling")
+    full = os.path.realpath(os.path.join(root, rel.lstrip("/")))
+    if not (full == root or full.startswith(root + "/")):
+        raise ValueError("ugyldig sti")
+    return root, full
+
+
+def gjenopprett(share, rel):
+    """Flytt en fil fra papirkurven tilbake dit den lå («rel» er stien inni .papirkurv, f.eks. «gjest/Filmer/x.mkv»)."""
+    root, src = _in_share(share, ".papirkurv/" + rel.lstrip("/"))
+    if not os.path.exists(src):
+        raise ValueError("fant ikke fila i papirkurven")
+    orig = rel.split("/", 1)[1] if "/" in rel else rel          # første del er brukernavnet
+    orig = os.path.join(os.path.dirname(orig), re.sub(r"^Copy #\d+ of ", "", os.path.basename(orig)))  # versjoner
+    dest = os.path.join(root, orig)
+    if os.path.exists(dest):
+        b, e = os.path.splitext(dest)
+        dest = f"{b} (gjenopprettet){e}"
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    shutil.move(src, dest)
+    return {"msg": "Gjenopprettet til " + share + "/" + dest[len(root) + 1:] + " ✓"}
+
+
+def del_lag(share, rel, hours):
+    _root, full = _in_share(share, rel)
+    if not os.path.isfile(full):
+        raise ValueError("fant ikke fila")
+    d = _del_load()
+    now = time.time()
+    d = {k: v for k, v in d.items() if v["utloper"] > now}
+    tok = secrets.token_urlsafe(12)
+    d[tok] = {"sti": full, "navn": os.path.basename(full), "utloper": now + float(hours) * 3600, "laget": now,
+              "hentet": 0}
+    os.makedirs(VAR, exist_ok=True)
+    write(DEL, json.dumps(d, ensure_ascii=False), 0o600)
+    return {"token": tok, "utloper": d[tok]["utloper"]}
+
+
+def del_liste():
+    now = time.time()
+    return {"lenker": [{"token": k, "navn": v["navn"], "utloper": v["utloper"], "hentet": v.get("hentet", 0)}
+                       for k, v in _del_load().items() if v["utloper"] > now]}
+
+
+def del_slett(tok):
+    d = _del_load()
+    d.pop(tok, None)
+    write(DEL, json.dumps(d, ensure_ascii=False), 0o600)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ status
+def status():
+    c = conf()
+    act = lambda u: sh(["systemctl", "is-active", u]).stdout.strip()  # noqa: E731
+    dl = {"aktiv": act("minidlna") == "active"}
+    try:
+        import urllib.request
+        html = urllib.request.urlopen("http://127.0.0.1:8200/", timeout=3).read().decode("utf-8", "replace")
+        for k, lbl in (("filmer", "Video files"), ("bilder", "Image files"), ("musikk", "Audio files")):
+            m = re.search(lbl + r"</td><td>(\d+)", html)
+            dl[k] = int(m.group(1)) if m else None
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        pl = json.load(open(VAR + "/plass.json"))
+        pl = {"t": pl["t"], "total": pl["total"], "ledig": pl["ledig"], "delinger": pl["delinger"],
+              "papirkurv": pl["papirkurv"], "dubletter": len(pl["dubletter"])}
+    except (OSError, ValueError, KeyError):
+        pl = None
+    upd = ""
+    try:
+        lines = open("/var/log/unattended-upgrades/unattended-upgrades.log", errors="replace").read().splitlines()
+        upd = next((ln for ln in reversed(lines) if "Packages that will be upgraded" in ln or "No packages found" in ln), "")
+    except OSError:
+        pass
+    return {"conf": c, "dlna": dl, "papirkurv_b": (pl or {}).get("papirkurv"), "plass": pl,
+            "smartd": act("smartmontools") == "active", "del": act("ks-del") == "active",
+            "leggetid_aktiv": bool(open(LEGGETID).read().strip()) if os.path.exists(LEGGETID) else False,
+            "sist_oppdatert": upd[:300], "omstart_trengs": os.path.exists("/var/run/reboot-required"),
+            "plocate": bool(shutil.which("plocate"))}
+
+
+def main(a):
+    cmd = a[0] if a else "status"
+    if cmd == "apply":
+        return out(apply())
+    if cmd == "status":
+        return out(status())
+    if cmd == "set":
+        c = conf()
+        new = json.loads(a[1])
+        for k, v in new.items():
+            if k in DEFAULTS:
+                c[k] = v
+        save_conf(c)
+        return out(apply())
+    if cmd == "natt":
+        n = papirkurv_rydd()
+        plass()
+        return out({"ok": True, "papirkurv_slettet": n})
+    if cmd == "tick":
+        return out(tick())
+    if cmd == "plass":
+        return out(plass())
+    if cmd == "plass-les":
+        try:
+            return out(json.load(open(VAR + "/plass.json")))
+        except (OSError, ValueError):
+            return out({"t": None})
+    if cmd == "finn":
+        return out(finn(" ".join(a[1:])))
+    if cmd == "logg":
+        return out(logg(int(a[1]) if len(a) > 1 else 200))
+    if cmd == "hent":
+        return out(hent(a[1], a[2] if len(a) > 2 else None))
+    if cmd == "hent-liste":
+        return out(hent_liste())
+    if cmd == "hent-stopp":
+        return out(hent_stopp(a[1]))
+    if cmd == "vekk":
+        return out(vekk(a[1]))
+    if cmd == "del-lag":
+        return out(del_lag(a[1], a[2], a[3] if len(a) > 3 else 24))
+    if cmd == "gjenopprett":
+        return out(gjenopprett(a[1], a[2]))
+    if cmd == "del-liste":
+        return out(del_liste())
+    if cmd == "del-slett":
+        return out(del_slett(a[1]))
+    if cmd == "papirkurv":
+        return out(papirkurv())
+    if cmd == "papirkurv-tøm":
+        papirkurv(empty=True)
+        return out({"ok": True})
+    if cmd == "smart":
+        return out(smart())
+    if cmd == "smart-test":
+        sh(["smartctl", "-t", "long", "/dev/sda"])
+        return out({"ok": True})
+    if cmd == "sorter":
+        r = _rpc("torrent-get", {"ids": [int(a[1])], "fields": ["id", "name", "downloadDir"]})
+        t = ((r.get("arguments") or {}).get("torrents") or [{}])[0]
+        return out(sort_torrent(a[1], t.get("name", ""), t.get("downloadDir", ""), force=True))
+    if cmd == "torrent-ferdig":
+        return out(sort_torrent(os.environ.get("TR_TORRENT_ID", "0"), os.environ.get("TR_TORRENT_NAME", ""),
+                                os.environ.get("TR_TORRENT_DIR", "")))
+    if cmd == "klassifiser":
+        return out(dict(zip(("type", "tittel", "sesong"), classify(" ".join(a[1:])))))
+    if cmd == "varsel-smart":
+        event("smart", f"Diskvarsel ({a[1] if len(a) > 1 else ''}): {a[2] if len(a) > 2 else ''}")
+        return out({"ok": True})
+    if cmd == "varsler":
+        p = VAR + "/varsler.json"
+        try:
+            ev = json.load(open(p))
+        except (OSError, ValueError):
+            ev = []
+        if ev:
+            write(p, "[]")
+        return out({"varsler": ev})
+    raise SystemExit(f"ukjent kommando: {cmd}")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (ValueError, RuntimeError) as e:
+        out({"feil": str(e)})
+        sys.exit(2)

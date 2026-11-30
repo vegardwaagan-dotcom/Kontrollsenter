@@ -439,6 +439,29 @@ def do_action(win, a):
         if do == "torrent_action":
             import nasctl
             return True, nasctl.torrent_action(str(a.get("action") or ""), str(a.get("value") or ""))
+        if do == "funk":
+            import nasfunk
+            op = str(a.get("op") or "")
+            if op == "set":
+                kw = {k: v for k, v in dict(a.get("set") or {}).items()}
+                nasfunk.settings(**kw)
+                return True, "Lagret på NAS-en ✓"
+            fn = {"hent": lambda: nasfunk.hent(str(a.get("url") or "")),
+                  "hent_stopp": lambda: nasfunk.hent_stopp(str(a.get("id") or "")),
+                  "gjenopprett": lambda: nasfunk.gjenopprett(str(a.get("deling") or ""), str(a.get("sti") or "")),
+                  "papirkurv_tom": nasfunk.papirkurv_tom,
+                  "del_lag": lambda: json.dumps(nasfunk.del_lag(str(a.get("deling") or ""), str(a.get("sti") or ""),
+                                                                float(a.get("timer") or 24))),
+                  "del_slett": lambda: nasfunk.del_slett(str(a.get("token") or "")),
+                  "vekk": lambda: nasfunk.vekk(str(a.get("mac") or "")),
+                  "smart_test": nasfunk.smart_test,
+                  "plass_ny": lambda: (nasfunk.plass(ny=True), "Lager oversikten – noen minutter")[1]}.get(op)
+            if not fn:
+                raise ValueError("ukjent NAS-funksjon")
+            return True, fn()
+        if do == "kopi_kjor":
+            import pcbackup
+            return True, pcbackup.run_job(str(a.get("id") or ""))
         if do == "terminal_set":
             import nassh
             pw = a.get("password")
@@ -1491,7 +1514,8 @@ def _handler(remote):
                     return self._send(200, _call_main(lambda: widgets.data(remote.win)))
                 if not self._auth():
                     return
-                if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents", "/api/nas/ts", "/api/nas/terminal"):
+                if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents", "/api/nas/ts", "/api/nas/terminal",
+                         "/api/nas/funk", "/api/nas/kopi"):
                     if (getattr(self, "device", None) or {}).get("role", "full") != "full":
                         return self._send(403, {"error": "denne enheten har begrenset tilgang"})
                     if p == "/api/nas/ctl":
@@ -1500,6 +1524,24 @@ def _handler(remote):
                             return self._send(200, nasctl.status_cached(60 if not q_fresh(self.path) else 0))
                         except Exception as e:  # noqa: BLE001
                             return self._send(502, {"error": str(e)})
+                    if p == "/api/nas/funk":
+                        import nasfunk
+                        q = parse_qs(u.query)
+                        w = (q.get("w") or ["status"])[0]
+                        fn = {"status": nasfunk.status, "papirkurv": nasfunk.papirkurv, "hent": nasfunk.hent_liste,
+                              "del": nasfunk.del_liste, "plass": nasfunk.plass, "smart": nasfunk.smart,
+                              "logg": lambda: nasfunk.logg(100), "pcs": nasfunk.pcs,
+                              "finn": lambda: nasfunk.finn((q.get("q") or [""])[0])}.get(w)
+                        if not fn:
+                            return self._send(400, {"error": "ukjent"})
+                        try:
+                            r = fn()
+                            return self._send(200, r if isinstance(r, dict) else {"items": r})
+                        except Exception as e:  # noqa: BLE001
+                            return self._send(502, {"error": str(e)})
+                    if p == "/api/nas/kopi":
+                        import pcbackup
+                        return self._send(200, {"pc": pcbackup.pc_name(), "jobber": pcbackup.jobs()})
                     if p == "/api/nas/terminal":
                         import nassh
                         return self._send(200, nassh.info())

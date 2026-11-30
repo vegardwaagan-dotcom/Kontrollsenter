@@ -104,6 +104,15 @@ class NasPage(TabbedPage):
         self.torrent_panel = nastorrent_ui.TorrentPanel()
         self.torrent_panel.open_nas = self.open_at
         self.box.append(self.torrent_panel)
+        import nasfunk_ui
+        self.tab("funksjoner", "Funksjoner")
+        self.funk_panel = nasfunk_ui.FunkPanel()
+        self.funk_panel.open_nas = self.open_at
+        self.box.append(self.funk_panel)
+        self.tab("kopi", "Sikkerhetskopi")
+        self.backup_panel = nasfunk_ui.BackupPanel()
+        self.backup_panel.open_nas = self.open_at
+        self.box.append(self.backup_panel)
         self.tab("utenfor", "Utenfor hjemmet")
         self._nas_ts_card()
         self._remote_card()
@@ -115,7 +124,7 @@ class NasPage(TabbedPage):
         self._loaded = False
 
     def set_control_enabled(self, enabled):
-        for name in ("styring", "torrent"):
+        for name in ("styring", "torrent", "funksjoner"):
             child = self.stack.get_child_by_name(name)
             if child is None:
                 continue
@@ -316,8 +325,11 @@ class NasPage(TabbedPage):
         more.add_css_class("flat")
         pop = Gtk.Popover()
         pb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        for label, fn in (("Gi nytt navn", lambda: self._rename(full, it["name"])),
-                          ("Slett", lambda: self._delete(full, it["name"], it["dir"]))):
+        acts = [("Gi nytt navn", lambda: self._rename(full, it["name"])),
+                ("Slett", lambda: self._delete(full, it["name"], it["dir"]))]
+        if not it["dir"]:
+            acts.insert(0, ("🔗 Del lenke …", lambda: self._share_link(full, it["name"])))
+        for label, fn in acts:
             mb = Gtk.Button(label=_t(label))
             mb.add_css_class("flat")
             mb.connect("clicked", lambda *_a, f=fn: (pop.popdown(), f()))
@@ -371,6 +383,30 @@ class NasPage(TabbedPage):
         share, path = self.share, self.path
         self._ask(_t("Ny mappe"), _t("Navnet på mappa:"), "", _t("Lag"),
                   then=lambda n: n and self._do(lambda: N.mkdir(share, path, n)))
+
+    def _share_link(self, full, name):
+        import nasfunk
+        dlg = Adw.AlertDialog(heading=_t("Del lenke"), body=name + "\n" + _t(
+            "Lenken virker på hjemmenettet og gjennom Tailscale, og slutter å virke av seg selv."))
+        dd = Gtk.DropDown.new(Gtk.StringList.new([_t("1 time"), _t("1 døgn"), _t("1 uke"), _t("1 måned")]), None)
+        dd.set_selected(1)
+        dlg.set_extra_child(dd)
+        dlg.add_response("cancel", _t("Avbryt"))
+        dlg.add_response("ok", _t("Lag lenke"))
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+        share = self.share
+
+        def made(r):
+            if isinstance(r, Exception):
+                self.msg.set_label("✗ " + str(r))
+                return
+            Gdk.Display.get_default().get_clipboard().set(r["url"])
+            self.msg.set_label(_t("Lenken er kopiert: ") + r["url"])
+            if getattr(self, "funk_panel", None) and hasattr(self.funk_panel, "load_del"):
+                self.funk_panel.load_del()
+        dlg.connect("response", lambda _d, r: r == "ok" and _bg(
+            lambda: nasfunk.del_lag(share, full, (1, 24, 168, 720)[dd.get_selected()]), made))
+        dlg.present(self.get_root())
 
     def _rename(self, full, old):
         share = self.share

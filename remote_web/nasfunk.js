@@ -1,0 +1,116 @@
+// NAS-funksjoner i mobilappen: søk, papirkurv, last ned fra lenke, delelenker, plass og diskhelse, TV/DLNA,
+// torrent-automatikk, leggetid, vekk PC, endringslogg og sikkerhetskopi av PC-mapper.
+(() => {
+  const host = document.querySelector("#kontroll .grid") || document.querySelector("#kontroll");
+  if (!host) return;
+  const esc3 = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const hum = (n) => { const u = ["B", "kB", "MB", "GB", "TB"]; let i = 0; n = n || 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; };
+  const ago = (t) => { if (!t) return "aldri"; const d = Date.now() / 1000 - t; return d < 90 ? "nå nettopp" : d < 5400 ? Math.round(d / 60) + " min siden" : d < 129600 ? Math.round(d / 3600) + " t siden" : new Date(t * 1000).toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
+  const tabs = [["finn", "🔎 Søk"], ["kurv", "🗑 Papirkurv"], ["hent", "⬇️ Last ned"], ["del", "🔗 Lenker"], ["plass", "📊 Plass"],
+    ["valg", "⚙️ Valg"], ["vekk", "⏻ Vekk PC"], ["logg", "📜 Logg"], ["kopi", "💾 Sikkerhetskopi"]];
+  const card = document.createElement("div");
+  card.className = "card full-only"; card.id = "c-nas-funk";
+  card.innerHTML = '<h2>NAS-funksjoner</h2><div class="row wrap" role="tablist">' + tabs.map(([k, n]) =>
+    `<button class="soft small" data-nf="${k}" role="tab">${n}</button>`).join("") + '</div><div id="nf-body" class="small">Velg over</div>';
+  host.appendChild(card);
+  const $f = (s) => card.querySelector(s);
+  const body = () => $f("#nf-body");
+  const get = (w, extra) => api("/api/nas/funk?w=" + w + (extra || ""), undefined, 60000);
+  async function doF(op, args, quiet) {
+    const r = await act(Object.assign({ a: "nas", do: "funk", op }, args || {}), true);
+    if (r && !quiet) toast(r.ok ? r.msg : "Feil: " + (r.msg || "ukjent"));
+    return r;
+  }
+  let cur = "";
+  async function show(k) {
+    cur = k;
+    card.querySelectorAll("[data-nf]").forEach((b) => b.classList.toggle("on", b.dataset.nf === k));
+    body().innerHTML = '<p class="dim">Henter …</p>';
+    try { await views[k](); } catch (e) { body().innerHTML = '<p class="dim">✗ ' + esc3(e.message) + "</p>"; }
+  }
+  const views = {
+    async finn() {
+      body().innerHTML = '<div class="row"><input id="nf-q" placeholder="Filnavn, f.eks. sommer 2024"><button class="primary small" id="nf-go">Søk</button></div><div id="nf-res"></div>';
+      const go = async () => {
+        const q = $f("#nf-q").value.trim(); if (q.length < 2) return;
+        $f("#nf-res").innerHTML = '<p class="dim">Søker …</p>';
+        const r = await get("finn", "&q=" + encodeURIComponent(q));
+        $f("#nf-res").innerHTML = (r.items || []).slice(0, 80).map((h) => `<div class="nf-hit" data-s="${esc3(h.deling)}" data-p="${esc3(h.dir ? h.sti : h.sti.split("/").slice(0, -1).join("/"))}">${h.dir ? "📁" : "📄"} ${esc3(h.deling + "/" + h.sti)}</div>`).join("") || '<p class="dim">Ingen treff</p>';
+        card.querySelectorAll(".nf-hit").forEach((d) => d.onclick = () => { const sel = document.querySelector("#nas-share"); if (sel) { sel.value = d.dataset.s; sel.dispatchEvent(new Event("change")); } document.querySelector("#c-nas")?.scrollIntoView({ behavior: "smooth" }); toast("Åpne mappa i NAS-disken: " + d.dataset.s + "/" + d.dataset.p); });
+      };
+      $f("#nf-go").onclick = go; $f("#nf-q").onkeydown = (e) => { if (e.key === "Enter") go(); };
+    },
+    async kurv() {
+      const r = await get("papirkurv");
+      body().innerHTML = `<p class="dim">${r.antall} filer · ${hum(r.b)} – slettes for godt etter en stund (se Valg)</p>` +
+        (r.filer || []).slice(0, 40).map((f, i) => `<div class="row between"><span>${esc3(f.deling + "/" + f.sti.split("/").slice(1).join("/"))} <small class="dim">${hum(f.b)} · ${ago(f.t)}</small></span><button class="soft small" data-g="${i}">Gjenopprett</button></div>`).join("") +
+        '<button class="soft small danger" id="nf-tom">Tøm papirkurven</button>';
+      card.querySelectorAll("[data-g]").forEach((b) => b.onclick = async () => { const f = r.filer[+b.dataset.g]; await doF("gjenopprett", { deling: f.deling, sti: f.sti }); show("kurv"); });
+      $f("#nf-tom").onclick = async () => { if (await confirmDlg("Tømme papirkurven? Alt slettes for godt.")) { await doF("papirkurv_tom"); show("kurv"); } };
+    },
+    async hent() {
+      const r = await get("hent");
+      body().innerHTML = '<div class="row"><input id="nf-url" placeholder="https://… (NAS-en henter fila selv)"><button class="primary small" id="nf-dl">Last ned</button></div>' +
+        (r.items || []).slice(0, 10).map((j) => `<div>${esc3(j.fil || j.url.split("/").pop())} · ${j.aktiv ? "⏳ " + (j.prosent != null ? j.prosent + " %" : "starter") : j.feil ? "✗ " + esc3(j.grunn || "feilet") : "✓ ferdig"}${j.aktiv ? ` <button class="soft small" data-stop="${j.id}">Stopp</button>` : ""}</div>`).join("");
+      $f("#nf-dl").onclick = async () => { const u = $f("#nf-url").value.trim(); if (u) { await doF("hent", { url: u }); setTimeout(() => cur === "hent" && show("hent"), 3000); } };
+      card.querySelectorAll("[data-stop]").forEach((b) => b.onclick = async () => { await doF("hent_stopp", { id: b.dataset.stop }); show("hent"); });
+      if ((r.items || []).some((j) => j.aktiv)) setTimeout(() => cur === "hent" && show("hent"), 5000);
+    },
+    async del() {
+      const r = await get("del");
+      body().innerHTML = '<p class="dim">Lag lenker fra PC-en (NAS-disken › Filer › ⋯ › Del lenke).</p>' + ((r.items || []).map((x) =>
+        `<div class="row between"><span>${esc3(x.navn)} <small class="dim">til ${new Date(x.utloper * 1000).toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${x.hentet || 0}×</small></span><span><button class="soft small" data-cp="${esc3(x.url)}">Kopier</button><button class="soft small" data-rm="${esc3(x.token)}">Slett</button></span></div>`).join("") || '<p class="dim">Ingen aktive lenker</p>');
+      card.querySelectorAll("[data-cp]").forEach((b) => b.onclick = () => { navigator.clipboard.writeText(b.dataset.cp).then(() => toast("Kopiert")).catch(() => prompt("Lenke:", b.dataset.cp)); });
+      card.querySelectorAll("[data-rm]").forEach((b) => b.onclick = async () => { await doF("del_slett", { token: b.dataset.rm }); show("del"); });
+    },
+    async plass() {
+      const [p, s] = await Promise.all([get("plass"), get("smart").catch(() => ({}))]);
+      const used = (p.total || 0) - (p.ledig || 0);
+      body().innerHTML = (s.temp != null ? `<p>${s.ok ? "✓ Disken er frisk" : "⚠ Disken bør sjekkes"} · ${s.temp} °C · dårlige sektorer: ${s.omallokert}</p>` : "") +
+        (p.t ? `<p>${hum(used)} brukt av ${hum(p.total)} · ${hum(p.ledig)} ledig · laget ${ago(p.t)}</p><div class="tor-bar"><i style="width:${(used / p.total * 100).toFixed(1)}%"></i></div>` +
+          Object.entries(p.delinger || {}).sort((a, b) => b[1] - a[1]).map(([n, b]) => `<div>${esc3(n)}: ${hum(b)}</div>`).join("") +
+          '<p class="dim">Største mapper:</p>' + (p.mapper || []).slice(0, 8).map((m) => `<div>${esc3(m.deling + "/" + m.mappe)} · ${hum(m.b)}</div>`).join("") +
+          ((p.dubletter || []).length ? `<p class="dim">${p.dubletter.length} dubletter</p>` : "")
+          : '<p class="dim">Ikke laget ennå.</p>') +
+        '<div class="row"><button class="soft small" id="nf-ny">Lag oversikt nå</button><button class="soft small" id="nf-test">Full disktest</button></div>';
+      $f("#nf-ny").onclick = () => doF("plass_ny");
+      $f("#nf-test").onclick = () => doF("smart_test");
+    },
+    async valg() {
+      const st = await get("status"); const c = st.conf || {};
+      const sw = (k, label) => `<label class="row between"><span>${label}</span><input type="checkbox" data-k="${k}"${c[k] ? " checked" : ""}></label>`;
+      const tm = (k) => `<input type="time" data-t="${k}" value="${esc3(c[k] || "")}" style="width:7em">`;
+      body().innerHTML = sw("papirkurv", "🗑 Papirkurv") + sw("dlna", `📺 Film på TV-en (DLNA)${st.dlna && st.dlna.filmer != null ? " – " + st.dlna.filmer + " videoer" : ""}`) +
+        sw("torrent_sorter", "🧲 Sorter ferdige torrenter") + sw("torrent_slippmappe", "📂 Slippmappe Felles/Torrent") +
+        sw("skilpadde_tidsplan", "🐢 Skilpaddefart") + `<div class="row">fra ${tm("skilpadde_fra")} til ${tm("skilpadde_til")}</div>` +
+        sw("leggetid", "🌙 Leggetid" + (st.leggetid_aktiv ? " (stengt nå)" : "")) + `<div class="row">fra ${tm("leggetid_fra")} til ${tm("leggetid_til")}</div>` +
+        `<input id="nf-ips" placeholder="IP-adresser som stenges ute, med mellomrom" value="${esc3((c.leggetid_ip || []).join(" "))}">` +
+        sw("auto_oppdater", "🔄 Debian-oppdateringer om natta") + sw("ukesrapport", "📬 Ukesrapport søndag") +
+        '<button class="primary small" id="nf-save">Lagre</button>';
+      $f("#nf-save").onclick = async () => {
+        const set = {};
+        card.querySelectorAll("[data-k]").forEach((i) => set[i.dataset.k] = i.checked);
+        card.querySelectorAll("[data-t]").forEach((i) => { if (i.value) set[i.dataset.t] = i.value; });
+        set.leggetid_ip = $f("#nf-ips").value.split(/\s+/).filter(Boolean);
+        await doF("set", { set }); show("valg");
+      };
+    },
+    async vekk() {
+      const r = await get("pcs");
+      const pcs = (r.items || []).filter((p) => p.mac);
+      body().innerHTML = pcs.map((p, i) => `<button class="soft small" data-w="${i}">⏻ ${esc3(p.name)}</button>`).join(" ") || '<p class="dim">Ingen PC-er med kjent MAC-adresse</p>';
+      card.querySelectorAll("[data-w]").forEach((b) => b.onclick = () => doF("vekk", { mac: pcs[+b.dataset.w].mac }));
+    },
+    async logg() {
+      const r = await get("logg");
+      body().innerHTML = (r.items || []).slice(0, 50).map((h) => `<div>${new Date(h.t * 1000).toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${esc3(h.ip)} · ${esc3(h.hva)}: ${esc3(h.sti)}</div>`).join("") || '<p class="dim">Ingenting registrert ennå</p>';
+    },
+    async kopi() {
+      const r = await api("/api/nas/kopi");
+      body().innerHTML = `<p class="dim">Sikkerhetskopi av mapper på ${esc3(r.pc)} – sett opp på PC-en (NAS-disken › Sikkerhetskopi).</p>` +
+        (r.jobber || []).map((j) => `<div class="card"><b>${esc3(j.navn)}</b> <small class="dim">${esc3(j.intervall_navn)}</small><div class="small">${j.kjorer ? "⏳ Kopierer nå" : j.sist ? (j.sist_ok ? "✓ " : "✗ ") + ago(j.sist) + " – " + esc3(j.melding || "") : "Ikke kjørt ennå"}</div><button class="soft small" data-run="${esc3(j.id)}">Kopier nå</button></div>`).join("") || '<p class="dim">Ingen sikkerhetskopier satt opp</p>';
+      card.querySelectorAll("[data-run]").forEach((b) => b.onclick = async () => { const x = await act({ a: "nas", do: "kopi_kjor", id: b.dataset.run }, true); toast(x && x.ok ? x.msg : "Feil"); setTimeout(() => cur === "kopi" && show("kopi"), 3000); });
+    },
+  };
+  card.querySelectorAll("[data-nf]").forEach((b) => b.onclick = () => show(b.dataset.nf));
+})();

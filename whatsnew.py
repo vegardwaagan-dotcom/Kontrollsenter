@@ -13,6 +13,20 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.18", "NAS-en kan mye mer + automatisk sikkerhetskopi av PC-mapper", [
+            "Ny fane «Sikkerhetskopi» (NAS-disken): velg mapper på PC-en og hvor ofte (hver time, hver 6. time, hver "
+            "dag eller hver uke) – kopieres til NAS-en av seg selv, bare endringer sendes, gamle versjoner tas vare på",
+            "Ny fane «Funksjoner»: søk i hele NAS-en, papirkurv (slettede filer kan hentes tilbake), filmer rett på TV-en "
+            "(DLNA), last ned fra lenke på NAS-en, delelenker til filer, diskhelse med nattlige tester, «Hva tar "
+            "plass?» med dubletter, kvoter per person, leggetid for NAS-en, Debian-oppdateringer om natta, vekk en PC "
+            "fra NAS-en og logg over hvem som slettet eller flyttet hva",
+            "Torrent: ferdige filmer og serier sorteres av seg selv (Filmer / Serier/Navn/Sesong), .torrent-filer i "
+            "Felles/Torrent starter av seg selv, og skilpaddefart etter tidsplan",
+            "Varsler: disken i NAS-en, nesten full disk, kvoter, sorterte torrenter, feilet sikkerhetskopi – og en "
+            "ukesrapport søndag kveld",
+            "Filer › ⋯ › «Del lenke» lager en lenke som virker hjemme og gjennom Tailscale og utløper av seg selv",
+            "Alt finnes også i mobilappen (kortet «NAS-funksjoner»)",
+        ]),
     ("1.0.17", "Gemini: nye nøkler og automatisk modellbytte", [
             "Godtar Googles nye API-nøkler (de som starter med «AQ.») – før ble de avvist som feil",
             "Er en Gemini-modell overbelastet eller har brukt opp gratiskvoten for dagen, prøver Kontrollsenter "

@@ -50,6 +50,8 @@ KINDS = [
     ("weekly", "Ukesrapport", "Søndag kveld: spilletid per person, mest spilte spill og strøm denne uka.", ["weekly"]),
     ("pcplus", "PC-lege, strømbudsjett og krasjhjelp", "Ukas rapport fra AI-PC-legen, strømbudsjettet og tilbud om "
      "AI-hjelp etter et krasj.", ["ai_doctor", "crash_ai", "budget"]),
+    ("nas", "NAS-en", "Diskhelse, nesten full disk, kvoter, sorterte torrenter og ukesrapporten fra NAS-en.", ["nas*"]),
+    ("backup", "Sikkerhetskopi", "Når en sikkerhetskopi av PC-mappene feiler.", ["backup*"]),
     ("torrent", "Torrent ferdig", "Når en nedlasting på NAS-en er ferdig (krever NAS-styring).", ["torrent*"]),
     ("cleanup", "Månedlig opprydding", "Rapport når Kontrollsenter har ryddet trygge ting (cache, miniatyrbilder).",
      ["cleanup"]),
@@ -548,6 +550,89 @@ class Background:
         import threading
         threading.Thread(target=work, daemon=True).start()
 
+    def _backup_check(self):
+        """Sikkerhetskopi av PC-mapper: start jobber som skal kjøres (sjekkes hvert 5. minutt)."""
+        if time.time() - getattr(self, "_bk_t", 0) < 300:
+            return
+        self._bk_t = time.time()
+
+        def note(title, body):
+            GLib.idle_add(lambda: self.notify("backup" + title, title, body) and False)
+        try:
+            import pcbackup
+            if pcbackup.cfg()["jobber"]:
+                threading.Thread(target=lambda: pcbackup.tick(note), daemon=True, name="kopi-sjekk").start()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _nas_check(self):
+        """NAS-en hvert 30. minutt: varsler (SMART, sortering), full disk, kvoter og ukesrapport søndag kveld."""
+        if time.time() - getattr(self, "_nas_t", 0) < 1800 or getattr(self, "_nas_busy", False):
+            return
+        self._nas_t = time.time()
+        try:
+            import funksjoner
+            import nasctl
+            if not funksjoner.on("nas_styring") or not nasctl.cfg().get("setup"):
+                return
+        except Exception:  # noqa: BLE001
+            return
+        self._nas_busy = True
+
+        def note(key, title, body):
+            GLib.idle_add(lambda: self.notify("nas" + key, title, body) and False)
+
+        def work():
+            path = os.path.expanduser("~/.cache/systemmonitor/nas-varsel.json")
+            try:
+                with open(path, encoding="utf-8") as f:
+                    sent = json.load(f)
+            except (OSError, ValueError):
+                sent = {}
+            try:
+                import nasfunk
+                for ev in nasfunk.varsler():
+                    title = {"smart": "Disken i NAS-en bør sjekkes", "torrent": "Torrent sortert"}.get(ev["kind"], "NAS-en")
+                    note(ev["kind"] + str(int(ev["t"])), title, ev["text"])
+                st = nasfunk.status()
+                p, conf = st.get("plass") or {}, st.get("conf") or {}
+                day = time.strftime("%Y-%m-%d")
+                if p.get("total") and p["ledig"] / p["total"] < 0.05 and sent.get("full") != day:
+                    sent["full"] = day
+                    import nasfiles
+                    note("full", "NAS-en er nesten full", f"Bare {nasfiles.human(p['ledig'])} ledig. Se «Hva tar plass?» "
+                                                          "under NAS-disken › Funksjoner.")
+                for name, lim in (conf.get("kvoter") or {}).items():
+                    used = (p.get("delinger") or {}).get(name)
+                    if used and lim and used > lim * 1024 ** 3 * 0.9 and sent.get("kvote" + name) != day:
+                        sent["kvote" + name] = day
+                        note("kvote" + name, f"{name} nærmer seg kvoten",
+                             f"{name} har brukt {used / 1024 ** 3:.0f} av {lim} GB på NAS-en.")
+                lt = time.localtime()
+                week = time.strftime("%G-%V")
+                if conf.get("ukesrapport", True) and lt.tm_wday == 6 and lt.tm_hour >= 19 and sent.get("uke") != week:
+                    sent["uke"] = week
+                    import nasfiles
+                    sm = nasfunk.smart()
+                    lines = []
+                    if p.get("total"):
+                        lines.append(f"Plass: {nasfiles.human(p['ledig'])} ledig av {nasfiles.human(p['total'])}")
+                    lines.append(f"Disk: {'frisk' if sm.get('ok') else 'bør sjekkes'}, {sm.get('temp')} °C")
+                    if st.get("papirkurv_b"):
+                        lines.append(f"Papirkurv: {nasfiles.human(st['papirkurv_b'])}")
+                    if p.get("dubletter"):
+                        lines.append(f"{p['dubletter']} dubletter kan ryddes")
+                    if st.get("omstart_trengs"):
+                        lines.append("Venter på omstart etter oppdatering")
+                    note("uke" + week, "NAS-en denne uka", " · ".join(lines))
+                import atomic_io
+                atomic_io.write_json(path, sent)
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                self._nas_busy = False
+        threading.Thread(target=work, daemon=True, name="nas-sjekk").start()
+
     def _torrent_check(self):
         """Hvert 5. minutt: varsle når en torrent på NAS-en er ferdig (bare med NAS-styring slått på)."""
         if time.time() - getattr(self, "_tor_t", 0) < 300 or getattr(self, "_tor_busy", False):
@@ -597,6 +682,8 @@ class Background:
         self._watch_extra()
         self._smart_check()
         self._torrent_check()
+        self._backup_check()
+        self._nas_check()
         if time.time() - getattr(self, "_dlss5_t", 0) > 6 * 3600:      # nye spill med DLSS 5 (NVIDIA-lista)
             self._dlss5_t = time.time()
             try:

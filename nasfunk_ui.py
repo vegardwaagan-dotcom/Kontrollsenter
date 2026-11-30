@@ -1,0 +1,767 @@
+"""Fanene «Funksjoner» og «Sikkerhetskopi» på NAS-siden."""
+import threading
+import time
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+
+import i18n  # noqa: E402
+import nasfiles as NF  # noqa: E402
+
+_t = i18n.tr
+
+
+def _bg(fn, done):
+    def work():
+        try:
+            r = fn()
+        except Exception as e:  # noqa: BLE001
+            r = e
+        GLib.idle_add(lambda: (done(r), False)[1])
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _card(title, sub=None):
+    c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    c.add_css_class("card")
+    i = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    for side, v in (("top", 14), ("bottom", 14), ("start", 16), ("end", 16)):
+        getattr(i, f"set_margin_{side}")(v)
+    c.append(i)
+    t = Gtk.Label(label=_t(title), xalign=0)
+    t.add_css_class("heading")
+    i.append(t)
+    if sub:
+        s = Gtk.Label(label=_t(sub), xalign=0, wrap=True)
+        s.add_css_class("dim-label")
+        s.add_css_class("caption")
+        i.append(s)
+    return c, i
+
+
+def _clear(box):
+    while (c := box.get_first_child()) is not None:
+        box.remove(c)
+
+
+def _lbl(text="", dim=False, small=False, sel=False):
+    lb = Gtk.Label(label=text, xalign=0, wrap=True, selectable=sel)
+    if dim:
+        lb.add_css_class("dim-label")
+    if small:
+        lb.add_css_class("caption")
+    return lb
+
+
+def _btn(label, fn, css=None, tip=None):
+    b = Gtk.Button(label=_t(label))
+    if css:
+        b.add_css_class(css)
+    if tip:
+        b.set_tooltip_text(_t(tip))
+    b.connect("clicked", lambda *_: fn())
+    return b
+
+
+def _switch(label, active, on_set):
+    row = Gtk.Box(spacing=10)
+    row.append(_lbl(_t(label)))
+    row.get_first_child().set_hexpand(True)
+    sw = Gtk.Switch(active=bool(active), valign=Gtk.Align.CENTER)
+    sw.connect("notify::active", lambda s, _p: on_set(s.get_active()))
+    row.append(sw)
+    return row, sw
+
+
+def _time_entry(value):
+    e = Gtk.Entry(text=value, width_chars=6, max_length=5, input_purpose=Gtk.InputPurpose.DIGITS)
+    return e
+
+
+def _ago(t):
+    if not t:
+        return _t("aldri")
+    d = time.time() - t
+    if d < 90:
+        return _t("nå nettopp")
+    if d < 5400:
+        return f"{int(d // 60)} min siden"
+    if d < 129600:
+        return f"{int(d // 3600)} t siden"
+    return time.strftime("%d.%m %H:%M", time.localtime(t))
+
+
+# ====================================================================== Funksjoner
+class FunkPanel(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.open_nas = None                       # settes av NAS-siden: open_nas(deling, mappe)
+        self.st = None
+        self.msg = _lbl(_t("Henter fra NAS-en …"), dim=True, small=True)
+        self.append(self.msg)
+        self.boxes = {}
+        for key in ("finn", "papirkurv", "dlna", "torrent", "hent", "del", "disk", "plass", "leggetid", "oppdater",
+                    "vekk", "logg"):
+            b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            self.boxes[key] = b
+            self.append(b)
+        self._loaded = False
+        self._timer = 0
+        self.connect("map", lambda *_: self._first())
+        self.connect("unmap", lambda *_: self._stop())
+
+    def _first(self):
+        if not self._loaded:
+            self._loaded = True
+            self.refresh()
+        if not self._timer:
+            self._timer = GLib.timeout_add_seconds(6, self._tick)
+
+    def _stop(self):
+        if self._timer:
+            GLib.source_remove(self._timer)
+            self._timer = 0
+
+    def _tick(self):
+        if getattr(self, "_hent_active", False) and self.get_mapped():
+            self._load_hent()
+        return True
+
+    def say(self, r):
+        self.msg.set_label(("✗ " if isinstance(r, Exception) else "") + str(r))
+
+    def do(self, fn, then=None, label="Arbeider på NAS-en …"):
+        self.msg.set_label(_t(label))
+
+        def done(r):
+            self.say(r if not isinstance(r, dict) else r.get("msg", "OK ✓"))
+            if then and not isinstance(r, Exception):
+                then()
+        _bg(fn, done)
+
+    def setting(self, **kw):
+        import nasfunk
+        self.do(lambda: (nasfunk.settings(**kw), "Lagret ✓")[1], self.refresh, "Lagrer på NAS-en …")
+
+    def refresh(self):
+        import nasfunk
+
+        def done(st):
+            if isinstance(st, Exception):
+                self.say(st)
+                return
+            self.st = st
+            self.msg.set_label("")
+            for k in self.boxes:
+                getattr(self, f"_r_{k}")(st)
+        _bg(nasfunk.status, done)
+
+    def _put(self, key, card):
+        _clear(self.boxes[key])
+        self.boxes[key].append(card)
+
+    # ------------------------------------------------------------ søk
+    def _r_finn(self, st):
+        c, i = _card("🔎 Søk på NAS-en", "Finn filer og mapper på hele NAS-en på et øyeblikk.")
+        row = Gtk.Box(spacing=8)
+        e = Gtk.SearchEntry(hexpand=True, placeholder_text=_t("Filnavn, f.eks. «sommer 2024» eller «.pdf»"))
+        row.append(e)
+        i.append(row)
+        res = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        i.append(res)
+
+        def go(*_):
+            import nasfunk
+            q = e.get_text().strip()
+            if len(q) < 2:
+                return
+            _clear(res)
+            res.append(_lbl(_t("Søker …"), dim=True, small=True))
+
+            def done(r):
+                _clear(res)
+                if isinstance(r, Exception):
+                    res.append(_lbl("✗ " + str(r)))
+                    return
+                if not r:
+                    res.append(_lbl(_t("Ingen treff"), dim=True))
+                for h in r[:60]:
+                    folder, _s, name = h["sti"].rpartition("/")
+                    b = Gtk.Button(label=("📁 " if h["dir"] else "📄 ") + f"{h['deling']}/{h['sti']}")
+                    b.add_css_class("flat")
+                    b.get_child().set_xalign(0)
+                    b.get_child().set_ellipsize(3)
+                    target = h["sti"] if h["dir"] else folder
+                    b.connect("clicked", lambda *_a, s=h["deling"], p=target: self.open_nas and self.open_nas(s, p))
+                    res.append(b)
+                if len(r) > 60:
+                    res.append(_lbl(f"… og {len(r) - 60} til – søk mer presist", dim=True, small=True))
+            _bg(lambda: nasfunk.finn(q), done)
+        e.connect("activate", go)
+        row.append(_btn("Søk", go, "suggested-action"))
+        self._put("finn", c)
+
+    # ------------------------------------------------------------ papirkurv
+    def _r_papirkurv(self, st):
+        import nasfunk
+        conf = st["conf"]
+        c, i = _card("🗑 Papirkurv", "Det som slettes fra delingene havner i en skjult papirkurv og kan hentes tilbake.")
+        row, _sw = _switch("Papirkurv på", conf["papirkurv"], lambda v: self.setting(papirkurv=v))
+        i.append(row)
+        r2 = Gtk.Box(spacing=8)
+        r2.append(_lbl(_t("Slett for godt etter (dager)")))
+        sp = Gtk.SpinButton.new_with_range(1, 365, 1)
+        sp.set_value(conf["papirkurv_dager"])
+        r2.append(sp)
+        r2.append(_btn("Lagre", lambda: self.setting(papirkurv_dager=int(sp.get_value()))))
+        i.append(r2)
+        lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        i.append(lst)
+
+        def load():
+            def done(r):
+                _clear(lst)
+                if isinstance(r, Exception):
+                    lst.append(_lbl("✗ " + str(r)))
+                    return
+                lst.append(_lbl(f"{r['antall']} filer · {NF.human(r['b'])}", dim=True, small=True))
+                for f in r["filer"][:25]:
+                    rr = Gtk.Box(spacing=6)
+                    rr.append(_lbl(f"{f['deling']}/{f['sti'].split('/', 1)[-1]}  ·  {NF.human(f['b'])}  ·  "
+                                   f"{_ago(f['t'])}", small=True))
+                    rr.get_first_child().set_hexpand(True)
+                    rr.get_first_child().set_ellipsize(3)
+                    rr.append(_btn("Gjenopprett", lambda ff=f: self.do(
+                        lambda: nasfunk.gjenopprett(ff["deling"], ff["sti"]), load)))
+                    lst.append(rr)
+            _bg(nasfunk.papirkurv, done)
+        r3 = Gtk.Box(spacing=8)
+        r3.append(_btn("Vis innhold", load))
+        r3.append(_btn("Tøm papirkurven …", lambda: self._confirm(
+            "Tømme papirkurven?", "Alt i papirkurvene slettes for godt.", "Tøm",
+            lambda: self.do(nasfunk.papirkurv_tom, load)), "destructive-action"))
+        i.append(r3)
+        self._put("papirkurv", c)
+
+    # ------------------------------------------------------------ DLNA
+    def _r_dlna(self, st):
+        conf, d = st["conf"], st.get("dlna") or {}
+        c, i = _card("📺 Film og TV (DLNA)", "TV-en, PlayStation og Xbox finner NAS-en under «Medier» – filmer, serier, "
+                                            "bilder og musikk spilles rett fra NAS-en uten ekstra app.")
+        row, _sw = _switch("Del med TV-er på hjemmenettet", conf["dlna"], lambda v: self.setting(dlna=v))
+        i.append(row)
+        if conf["dlna"]:
+            i.append(_lbl(f"{'● Kjører' if d.get('aktiv') else '○ Starter …'} som «{conf.get('dlna_navn', 'NAS')}» · "
+                          f"{d.get('filmer') or 0} videoer · {d.get('bilder') or 0} bilder · {d.get('musikk') or 0} "
+                          f"sanger", dim=True, small=True))
+            i.append(_lbl(_t("Mapper: Felles/Filmer, Serier, Nedlastninger, Bilder og Musikk. Nye filer dukker opp "
+                             "av seg selv."), dim=True, small=True))
+        self._put("dlna", c)
+
+    # ------------------------------------------------------------ torrent
+    def _r_torrent(self, st):
+        conf = st["conf"]
+        c, i = _card("🧲 Torrent-automatikk")
+        row, _ = _switch("Sorter ferdige nedlastinger (filmer → Filmer, serier → Serier/Navn/Sesong)",
+                         conf["torrent_sorter"], lambda v: self.setting(torrent_sorter=v))
+        i.append(row)
+        row, _ = _switch("Slippmappe: .torrent-filer i Felles/Torrent starter av seg selv", conf["torrent_slippmappe"],
+                         lambda v: self.setting(torrent_slippmappe=v))
+        i.append(row)
+        row, _ = _switch("🐢 Skilpaddefart etter tidsplan", conf["skilpadde_tidsplan"],
+                         lambda v: self.setting(skilpadde_tidsplan=v))
+        i.append(row)
+        r2 = Gtk.Box(spacing=8)
+        r2.append(_lbl(_t("Fra")))
+        fra = _time_entry(conf["skilpadde_fra"])
+        r2.append(fra)
+        r2.append(_lbl(_t("til")))
+        til = _time_entry(conf["skilpadde_til"])
+        r2.append(til)
+        r2.append(_btn("Lagre", lambda: self.setting(skilpadde_fra=fra.get_text(), skilpadde_til=til.get_text())))
+        i.append(r2)
+        self._put("torrent", c)
+
+    # ------------------------------------------------------------ hent
+    def _r_hent(self, st):
+        import nasfunk
+        c, i = _card("⬇️ Last ned fra lenke", "Lim inn en vanlig nedlastingslenke – NAS-en henter fila selv til "
+                                              "Felles/Nedlastninger, også når PC-en og telefonen er av.")
+        row = Gtk.Box(spacing=8)
+        e = Gtk.Entry(hexpand=True, placeholder_text="https://…")
+        row.append(e)
+
+        def go(*_):
+            url = e.get_text().strip()
+            if url:
+                e.set_text("")
+                self._hent_active = True
+                self.do(lambda: nasfunk.hent(url), self._load_hent)
+        e.connect("activate", go)
+        row.append(_btn("Last ned", go, "suggested-action"))
+        i.append(row)
+        self.hent_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        i.append(self.hent_list)
+        self._put("hent", c)
+        self._load_hent()
+
+    def _load_hent(self):
+        import nasfunk
+
+        def done(r):
+            if isinstance(r, Exception):
+                return
+            _clear(self.hent_list)
+            self._hent_active = any(j["aktiv"] for j in r)
+            for j in r[:8]:
+                rr = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                name = j.get("fil") or j["url"].rsplit("/", 1)[-1][:60]
+                state = ("⏳ " + (f"{j['prosent']} %" if j.get("prosent") is not None else "starter …")) if j["aktiv"] \
+                    else ("✗ " + (j.get("grunn") or "feilet")) if j["feil"] else "✓ ferdig"
+                top = Gtk.Box(spacing=6)
+                top.append(_lbl(f"{name}  ·  {state}", small=True))
+                top.get_first_child().set_hexpand(True)
+                if j["aktiv"]:
+                    top.append(_btn("Stopp", lambda jid=j["id"]: self.do(lambda: nasfunk.hent_stopp(jid), self._load_hent)))
+                rr.append(top)
+                if j["aktiv"] and j.get("prosent") is not None:
+                    rr.append(Gtk.ProgressBar(fraction=j["prosent"] / 100))
+                self.hent_list.append(rr)
+        _bg(nasfunk.hent_liste, done)
+
+    # ------------------------------------------------------------ delelenker
+    def _r_del(self, st):
+        import nasfunk
+        c, i = _card("🔗 Delelenker", "Lag en lenke til en fil under «Filer» (⋯ → Del lenke). Lenken virker hjemme og "
+                                     "gjennom Tailscale, og slutter å virke av seg selv.")
+        lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        i.append(lst)
+
+        def load():
+            def done(r):
+                _clear(lst)
+                if isinstance(r, Exception):
+                    lst.append(_lbl("✗ " + str(r)))
+                    return
+                if not r:
+                    lst.append(_lbl(_t("Ingen aktive lenker"), dim=True, small=True))
+                for x in r:
+                    rr = Gtk.Box(spacing=6)
+                    rr.append(_lbl(f"{x['navn']}  ·  utløper {time.strftime('%d.%m %H:%M', time.localtime(x['utloper']))}"
+                                   f"  ·  hentet {x.get('hentet', 0)}×", small=True))
+                    rr.get_first_child().set_hexpand(True)
+                    rr.append(_btn("Kopier", lambda u=x["url"]: (Gdk.Display.get_default().get_clipboard().set(u),
+                                                                self.say(_t("Lenken er kopiert")))))
+                    rr.append(_btn("Slett", lambda tk=x["token"]: self.do(lambda: nasfunk.del_slett(tk), load)))
+                    lst.append(rr)
+            _bg(nasfunk.del_liste, done)
+        self.load_del = load
+        load()
+        self._put("del", c)
+
+    # ------------------------------------------------------------ diskhelse
+    def _r_disk(self, st):
+        import nasfunk
+        conf = st["conf"]
+        c, i = _card("🩺 Diskhelse", "Kort test hver natt kl. 02 og full test første søndag i måneden. Du får varsel "
+                                    "hvis disken viser tegn til slitasje eller blir for varm.")
+        lb = _lbl(_t("Henter …"), dim=True, small=True)
+        i.append(lb)
+
+        def done(r):
+            if isinstance(r, Exception):
+                lb.set_label("✗ " + str(r))
+                return
+            t = r.get("tester") or []
+            lb.set_label(f"{'✓ Frisk' if r.get('ok') else '⚠ Sjekk disken'} · {r.get('temp')} °C · "
+                         f"{(r.get('timer') or 0) // 24} døgn i drift · dårlige sektorer: {r.get('omallokert')} · "
+                         f"ventende: {r.get('ventende')}" + (f"\nSiste test: {t[0]['type']} – {t[0]['status']}" if t else
+                                                             "\nIngen tester kjørt ennå"))
+        _bg(nasfunk.smart, done)
+        r2 = Gtk.Box(spacing=8)
+        r2.append(_btn("Start full test nå", lambda: self.do(nasfunk.smart_test)))
+        r2.append(_lbl(_t("Spinn ned disken etter (min, 0 = aldri)")))
+        sp = Gtk.SpinButton.new_with_range(0, 330, 10)
+        sp.set_value(conf["spinndown_min"])
+        r2.append(sp)
+        r2.append(_btn("Lagre", lambda: self.setting(spinndown_min=int(sp.get_value()))))
+        i.append(r2)
+        i.append(_lbl(_t("Disken spinner bare ned når ingenting bruker den (ingen torrenter som deler, ingen film)."),
+                      dim=True, small=True))
+        self._put("disk", c)
+
+    # ------------------------------------------------------------ plass, dubletter og kvoter
+    def _r_plass(self, st):
+        import nasfunk
+        conf = st["conf"]
+        c, i = _card("📊 Hva tar plass?", "Oppdateres hver natt (03:30).")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        i.append(box)
+
+        def done(p):
+            _clear(box)
+            if isinstance(p, Exception) or not p.get("t"):
+                box.append(_lbl(_t("Ikke laget ennå – trykk «Lag nå» (tar noen minutter)"), dim=True))
+                return
+            used = p["total"] - p["ledig"]
+            box.append(_lbl(f"{NF.human(used)} brukt av {NF.human(p['total'])} · {NF.human(p['ledig'])} ledig · "
+                             f"papirkurv {NF.human(p['papirkurv'])} · laget {_ago(p['t'])}", small=True))
+            box.append(Gtk.ProgressBar(fraction=used / p["total"] if p["total"] else 0))
+            kv = conf.get("kvoter") or {}
+            for name, b in sorted(p["delinger"].items(), key=lambda kv_: -kv_[1]):
+                lim = kv.get(name)
+                txt = f"{name}: {NF.human(b)}" + (f" av {lim} GB" if lim else "")
+                box.append(_lbl(txt, small=True))
+                if lim:
+                    pb = Gtk.ProgressBar(fraction=min(1, b / (lim * 1024 ** 3)))
+                    if b > lim * 1024 ** 3 * 0.9:
+                        pb.add_css_class("error")
+                    box.append(pb)
+            box.append(_lbl(_t("Største mapper:"), dim=True, small=True))
+            for m in p["mapper"][:8]:
+                b = Gtk.Button(label=f"{m['deling']}/{m['mappe']}  ·  {NF.human(m['b'])}")
+                b.add_css_class("flat")
+                b.get_child().set_xalign(0)
+                b.connect("clicked", lambda *_a, s=m["deling"], f=m["mappe"]: self.open_nas and self.open_nas(s, f))
+                box.append(b)
+            if p["dubletter"]:
+                spare = sum(d["b"] * (len(d["filer"]) - 1) for d in p["dubletter"])
+                box.append(_lbl(f"Dubletter: {len(p['dubletter'])} (kan spare {NF.human(spare)})", dim=True, small=True))
+                for d in p["dubletter"][:6]:
+                    box.append(_lbl("• " + "  =  ".join(f.split("/", 1)[-1] for f in d["filer"][:3]) +
+                                    f"  ({NF.human(d['b'])})", small=True, sel=True))
+        _bg(lambda: nasfunk.plass(), done)
+        r2 = Gtk.Box(spacing=8)
+        r2.append(_btn("Lag nå", lambda: self.do(lambda: (nasfunk.plass(ny=True),
+                                                          "Lager oversikten – kom tilbake om noen minutter")[1])))
+        r2.append(_btn("Kvoter …", lambda: self._quota_dialog(conf)))
+        i.append(r2)
+        self._put("plass", c)
+
+    def _quota_dialog(self, conf):
+        dlg = Adw.AlertDialog(heading=_t("Plasskvoter"), body=_t("Maks GB per deling (0 = ingen grense). Du får varsel "
+                                                                 "når en deling har brukt 90 %."))
+        g = Gtk.Grid(column_spacing=10, row_spacing=6)
+        spins = {}
+        names = sorted(set((self.st.get("plass") or {}).get("delinger", {}) or {}) | set(conf.get("kvoter") or {})) or \
+            ["Felles", "Vegard", "William", "Tiril"]
+        for n, name in enumerate(names):
+            g.attach(_lbl(name), 0, n, 1, 1)
+            sp = Gtk.SpinButton.new_with_range(0, 10000, 50)
+            sp.set_value((conf.get("kvoter") or {}).get(name, 0))
+            g.attach(sp, 1, n, 1, 1)
+            spins[name] = sp
+        dlg.set_extra_child(g)
+        dlg.add_response("cancel", _t("Avbryt"))
+        dlg.add_response("ok", _t("Lagre"))
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+        dlg.connect("response", lambda _d, r: r == "ok" and self.setting(
+            kvoter={k: int(s.get_value()) for k, s in spins.items() if s.get_value() > 0}))
+        dlg.present(self.get_root())
+
+    # ------------------------------------------------------------ leggetid
+    def _r_leggetid(self, st):
+        import nasfunk
+        conf = st["conf"]
+        c, i = _card("🌙 Leggetid for NAS-en", "Valgte PC-er og mobiler stenges ute fra NAS-en (filmer, serier, alt) i "
+                                              "tidsrommet. Gjelder ikke de andre.")
+        row, _ = _switch("Leggetid på", conf["leggetid"], lambda v: self.setting(leggetid=v))
+        i.append(row)
+        r2 = Gtk.Box(spacing=8)
+        r2.append(_lbl(_t("Fra")))
+        fra = _time_entry(conf["leggetid_fra"])
+        r2.append(fra)
+        r2.append(_lbl(_t("til")))
+        til = _time_entry(conf["leggetid_til"])
+        r2.append(til)
+        i.append(r2)
+        chosen = set(conf.get("leggetid_ip") or [])
+        checks = []
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4)
+        i.append(flow)
+
+        def got(pcs):
+            if isinstance(pcs, Exception):
+                pcs = []
+            for p in pcs:
+                for ip in p["ips"][:1]:
+                    cb = Gtk.CheckButton(label=f"{p['name']} ({ip})", active=ip in chosen)
+                    checks.append((ip, cb))
+                    flow.append(cb)
+        _bg(nasfunk.pcs, got)
+        extra = Gtk.Entry(placeholder_text=_t("Flere IP-adresser (mobiler), skilt med mellomrom"),
+                          text=" ".join(ip for ip in chosen))
+        i.append(extra)
+        i.append(_lbl(("🌙 Stengt nå" if st.get("leggetid_aktiv") else ""), small=True))
+        i.append(_btn("Lagre leggetid", lambda: self.setting(
+            leggetid_fra=fra.get_text(), leggetid_til=til.get_text(),
+            leggetid_ip=sorted({ip for ip, cb in checks if cb.get_active()} |
+                               {x for x in extra.get_text().split() if x})), "suggested-action"))
+        self._put("leggetid", c)
+
+    # ------------------------------------------------------------ oppdateringer
+    def _r_oppdater(self, st):
+        conf = st["conf"]
+        c, i = _card("🔄 Debian-oppdateringer om natta", "Sikkerhetsoppdateringer installeres av seg selv. NAS-en "
+                                                         "startes på nytt bare når det trengs, på klokkeslettet under.")
+        row, _ = _switch("Automatiske oppdateringer", conf["auto_oppdater"], lambda v: self.setting(auto_oppdater=v))
+        i.append(row)
+        r2 = Gtk.Box(spacing=8)
+        r2.append(_lbl(_t("Omstart ved behov kl.")))
+        kl = _time_entry(conf["omstart_kl"])
+        r2.append(kl)
+        r2.append(_btn("Lagre", lambda: self.setting(omstart_kl=kl.get_text())))
+        i.append(r2)
+        if st.get("sist_oppdatert"):
+            i.append(_lbl(st["sist_oppdatert"].split(" ", 2)[-1][:200], dim=True, small=True))
+        if st.get("omstart_trengs"):
+            i.append(_lbl(_t("⚠ En oppdatering venter på omstart – skjer automatisk kl. ") + conf["omstart_kl"],
+                          small=True))
+        self._put("oppdater", c)
+
+    # ------------------------------------------------------------ vekk PC
+    def _r_vekk(self, st):
+        import nasfunk
+        c, i = _card("⏻ Vekk en PC", "NAS-en står alltid på og kan vekke PC-ene – også når du er borte (via Tailscale).")
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4)
+        i.append(flow)
+
+        def got(pcs):
+            if isinstance(pcs, Exception) or not pcs:
+                i.append(_lbl(_t("Fant ingen PC-er med kjent MAC-adresse"), dim=True, small=True))
+                return
+            for p in pcs:
+                if p.get("mac"):
+                    flow.append(_btn("⏻ " + p["name"], lambda m=p["mac"]: self.do(lambda: nasfunk.vekk(m))))
+        _bg(nasfunk.pcs, got)
+        self._put("vekk", c)
+
+    # ------------------------------------------------------------ logg
+    def _r_logg(self, st):
+        import nasfunk
+        c, i = _card("📜 Hvem har gjort hva", "Slettet, flyttet eller nye mapper på delingene – med tidspunkt og hvilken "
+                                             "enhet det kom fra.")
+        lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        i.append(lst)
+
+        def load():
+            def done(res):
+                _clear(lst)
+                if isinstance(res, Exception):
+                    lst.append(_lbl("✗ " + str(res)))
+                    return
+                r, pcs = res
+                if not r:
+                    lst.append(_lbl(_t("Ingenting registrert ennå"), dim=True, small=True))
+                names = {ip: p["name"] for p in pcs for ip in p["ips"]}
+                for h in r[:40]:
+                    who = names.get(h["ip"], h["ip"])
+                    lst.append(_lbl(f"{time.strftime('%d.%m %H:%M', time.localtime(h['t']))}  ·  {who}  ·  {h['hva']}: "
+                                    f"{h['sti']}", small=True, sel=True))
+            _bg(lambda: (nasfunk.logg(200), nasfunk.pcs()), done)
+        i.append(_btn("Vis loggen", load))
+        self._put("logg", c)
+
+    def _confirm(self, heading, body, ok, fn, danger=True):
+        dlg = Adw.AlertDialog(heading=_t(heading), body=_t(body))
+        dlg.add_response("cancel", _t("Avbryt"))
+        dlg.add_response("ok", _t(ok))
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE if danger else
+                                    Adw.ResponseAppearance.SUGGESTED)
+        dlg.connect("response", lambda _d, r: r == "ok" and fn())
+        dlg.present(self.get_root())
+
+
+# ====================================================================== Sikkerhetskopi av PC-en
+class BackupPanel(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        import pcbackup
+        c, i = _card("💾 Sikkerhetskopi av mapper på denne PC-en",
+                     "Velg mapper og hvor ofte – Kontrollsenter kopierer dem til NAS-en av seg selv. Bare endringer "
+                     "sendes. Var PC-en av, tas kopien så snart den er på igjen.")
+        self.msg = _lbl(dim=True, small=True)
+        i.append(self.msg)
+        r = Gtk.Box(spacing=8)
+        r.append(_btn("＋ Ny sikkerhetskopi", lambda: self._edit(None), "suggested-action"))
+        r.append(_btn("↻", self.refresh, tip="Oppdater"))
+        i.append(r)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        i.append(self.list)
+        i.append(_lbl(_t("Gamle og slettede filer tas vare på i «.versjoner» (Linux med NAS-styring). Uten NAS-styring "
+                         "og på Windows slettes aldri noe på NAS-en."), dim=True, small=True))
+        self.append(c)
+        self.pc = pcbackup.pc_name()
+        self._timer = 0
+        self.connect("map", lambda *_: (self.refresh(), self._start()))
+        self.connect("unmap", lambda *_: self._stop())
+
+    def _start(self):
+        if not self._timer:
+            self._timer = GLib.timeout_add_seconds(4, lambda: (self.refresh() if any(
+                j.get("kjorer") for j in getattr(self, "_jobs", [])) else None, True)[1])
+
+    def _stop(self):
+        if self._timer:
+            GLib.source_remove(self._timer)
+            self._timer = 0
+
+    def refresh(self):
+        import pcbackup
+        _clear(self.list)
+        self._jobs = pcbackup.jobs()
+        if not self._jobs:
+            self.list.append(_lbl(_t("Ingen sikkerhetskopier ennå – trykk «＋ Ny sikkerhetskopi»."), dim=True))
+        for j in self._jobs:
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            box.add_css_class("card")
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            for side in ("top", "bottom", "start", "end"):
+                getattr(inner, f"set_margin_{side}")(10)
+            box.append(inner)
+            head = Gtk.Box(spacing=8)
+            t = _lbl(("💾 " if j.get("aktiv", True) else "⏸ ") + j["navn"])
+            t.add_css_class("heading")
+            t.set_hexpand(True)
+            head.append(t)
+            sw = Gtk.Switch(active=j.get("aktiv", True), valign=Gtk.Align.CENTER, tooltip_text=_t("Automatisk på/av"))
+            sw.connect("notify::active", lambda s, _p, jj=j: self._toggle(jj, s.get_active()))
+            head.append(sw)
+            inner.append(head)
+            inner.append(_lbl(", ".join(j["mapper"]), small=True))
+            when = j["intervall_navn"] + (f" kl. {j['kl']}" if j["intervall"] in ("dag", "uke") else "")
+            state = ("⏳ Kopierer nå …" if j.get("kjorer") else
+                     (("✓ " if j.get("sist_ok") else "✗ ") + f"Sist: {_ago(j.get('sist'))} – {j.get('melding', '')}"
+                      if j.get("sist") else "Ikke kjørt ennå"))
+            nxt = (" · Neste: " + time.strftime("%d.%m %H:%M", time.localtime(j["neste"]))) if j.get("neste") else ""
+            inner.append(_lbl(f"{when} → {j.get('deling', 'Felles')}/{j['mappe']}{nxt}", dim=True, small=True))
+            inner.append(_lbl(state, small=True))
+            btns = Gtk.Box(spacing=6)
+            btns.append(_btn("Kopier nå", lambda jj=j: self._run(jj), "suggested-action"))
+            btns.append(_btn("Endre …", lambda jj=j: self._edit(jj)))
+            btns.append(_btn("Åpne på NAS-en", lambda jj=j: getattr(self, "open_nas", None) and self.open_nas(
+                jj.get("deling", "Felles"), jj["mappe"])))
+            btns.append(_btn("Fjern", lambda jj=j: self._delete(jj)))
+            inner.append(btns)
+            self.list.append(box)
+
+    def _toggle(self, j, on):
+        import pcbackup
+        if bool(j.get("aktiv", True)) != on:
+            pcbackup.save_job({**j, "aktiv": on})
+            self.refresh()
+
+    def _run(self, j):
+        import pcbackup
+        try:
+            self.msg.set_label(pcbackup.run_job(j["id"], notify=self._notify))
+        except Exception as e:  # noqa: BLE001
+            self.msg.set_label("✗ " + str(e))
+        GLib.timeout_add(500, lambda: (self.refresh(), False)[1])
+
+    def _notify(self, title, body):
+        GLib.idle_add(lambda: (self.msg.set_label(f"✗ {title}: {body}"), False)[1])
+
+    def _delete(self, j):
+        import pcbackup
+        dlg = Adw.AlertDialog(heading=_t("Fjerne sikkerhetskopien?"),
+                              body=_t("Jobben fjernes. Kopien som allerede ligger på NAS-en blir liggende."))
+        dlg.add_response("cancel", _t("Avbryt"))
+        dlg.add_response("ok", _t("Fjern"))
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.connect("response", lambda _d, r: r == "ok" and (self.msg.set_label(pcbackup.delete_job(j["id"])),
+                                                             self.refresh()))
+        dlg.present(self.get_root())
+
+    def _edit(self, j):
+        import pcbackup
+        j = dict(j or {"navn": "", "mapper": pcbackup.suggestions()[:2], "intervall": "dag", "kl": "02:00",
+                       "versjoner_dager": 30, "deling": "Felles"})
+        dlg = Adw.AlertDialog(heading=_t("Sikkerhetskopi" if j.get("id") else "Ny sikkerhetskopi"))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        name = Gtk.Entry(text=j.get("navn", ""), placeholder_text=_t("Navn, f.eks. «Dokumenter og bilder»"))
+        box.append(_lbl(_t("Navn"), small=True))
+        box.append(name)
+        box.append(_lbl(_t("Mapper"), small=True))
+        folders = list(j.get("mapper") or [])
+        flist = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.append(flist)
+
+        def draw():
+            _clear(flist)
+            for f in folders:
+                rr = Gtk.Box(spacing=6)
+                rr.append(_lbl(f, small=True))
+                rr.get_first_child().set_hexpand(True)
+                rr.append(_btn("✕", lambda ff=f: (folders.remove(ff), draw())))
+                flist.append(rr)
+        draw()
+        add = Gtk.Box(spacing=6)
+
+        def pick():
+            fd = Gtk.FileDialog(title=_t("Velg mappe"))
+
+            def done(d, res):
+                try:
+                    f = d.select_folder_finish(res)
+                except GLib.Error:
+                    return
+                if f and f.get_path() and f.get_path() not in folders:
+                    folders.append(f.get_path())
+                    draw()
+            fd.select_folder(self.get_root(), None, done)
+        add.append(_btn("＋ Legg til mappe …", pick))
+        for s in pcbackup.suggestions():
+            if s not in folders:
+                add.append(_btn("＋ " + s.rsplit("/", 1)[-1], lambda ss=s: (folders.append(ss), draw())
+                                if ss not in folders else None))
+        sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.AUTOMATIC, vscrollbar_policy=Gtk.PolicyType.NEVER,
+                                child=add)
+        box.append(sc)
+        box.append(_lbl(_t("Hvor ofte"), small=True))
+        ivs = list(pcbackup.INTERVALS)
+        iv = Gtk.DropDown.new(Gtk.StringList.new([pcbackup.INTERVALS[k][0] for k in ivs]), None)
+        iv.set_selected(ivs.index(j.get("intervall", "dag")))
+        r2 = Gtk.Box(spacing=8)
+        r2.append(iv)
+        r2.append(_lbl(_t("kl.")))
+        kl = _time_entry(j.get("kl", "02:00"))
+        r2.append(kl)
+        box.append(r2)
+        r3 = Gtk.Box(spacing=8)
+        r3.append(_lbl(_t("Ta vare på gamle versjoner i (dager)")))
+        vd = Gtk.SpinButton.new_with_range(0, 3650, 1)
+        vd.set_value(j.get("versjoner_dager", 30))
+        r3.append(vd)
+        box.append(r3)
+        box.append(_lbl(_t("Mål på NAS-en (deling og mappe)"), small=True))
+        r4 = Gtk.Box(spacing=6)
+        share = Gtk.Entry(text=j.get("deling", "Felles"), width_chars=10)
+        r4.append(share)
+        dest = Gtk.Entry(text=j.get("mappe", ""), hexpand=True,
+                         placeholder_text=f"Sikkerhetskopi/{self.pc}/<navn>")
+        r4.append(dest)
+        box.append(r4)
+        box.append(_lbl(_t("Tips: bruk din private deling (f.eks. «Vegard») for private filer – Felles kan alle se."),
+                        dim=True, small=True))
+        dlg.set_extra_child(Gtk.ScrolledWindow(child=box, min_content_height=420, min_content_width=520))
+        dlg.add_response("cancel", _t("Avbryt"))
+        dlg.add_response("ok", _t("Lagre"))
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+
+        def resp(_d, r):
+            if r != "ok":
+                return
+            try:
+                self.msg.set_label(pcbackup.save_job({
+                    "id": j.get("id"), "navn": name.get_text(), "mapper": folders, "intervall": ivs[iv.get_selected()],
+                    "kl": kl.get_text(), "versjoner_dager": int(vd.get_value()), "deling": share.get_text().strip(),
+                    "mappe": dest.get_text().strip(), "aktiv": j.get("aktiv", True)}))
+            except (ValueError, OSError) as e:
+                self.msg.set_label("✗ " + str(e))
+            self.refresh()
+        dlg.connect("response", resp)
+        dlg.present(self.get_root())
