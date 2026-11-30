@@ -476,7 +476,7 @@ public class MainActivity extends Activity {
     }
 
     /** Tilgjengelig for sidene som window.KS – bare ufarlige funksjoner. */
-    static final int REQ_FILE = 7, REQ_MIC = 8, REQ_LISTEN = 9, REQ_REC = 10;
+    static final int REQ_FILE = 7, REQ_MIC = 8, REQ_LISTEN = 9, REQ_REC = 10, REQ_FOTO = 11;
     /** Talemelding i chatten: sidene lastes over http fra PC-en, og der finnes ikke navigator.mediaDevices –
      *  derfor tar appen opp selv (AAC i .m4a) og gir sidene lyden som base64. */
     android.media.MediaRecorder recorder;
@@ -536,6 +536,13 @@ public class MainActivity extends Activity {
             if (ok) startListen(); else heard("", "Appen fikk ikke bruke mikrofonen");
         } else if (req == REQ_REC) {
             final String js = "window.ksRecPermission && window.ksRecPermission(" + ok + ")";
+            runOnUiThread(() -> web.evaluateJavascript(js, null));
+        } else if (req == REQ_FOTO) {
+            if (ok) {
+                PhotoJob.p(this).edit().putBoolean("on", true).apply();
+                PhotoJob.schedule(this);
+            }
+            final String js = "window.ksPhotoPermission && window.ksPhotoPermission(" + ok + ")";
             runOnUiThread(() -> web.evaluateJavascript(js, null));
         }
     }
@@ -755,6 +762,43 @@ public class MainActivity extends Activity {
                 // bruk modellnavnet
             }
             return (n != null && !n.isEmpty()) ? n : (Build.MANUFACTURER + " " + Build.MODEL);
+        }
+
+        /** Bildebackup til NAS-en: "nye" (fra nå), "alle" (hele galleriet) eller "av". Spør om tillatelse ved behov. */
+        @JavascriptInterface
+        public String photoBackup(String mode) {
+            android.content.SharedPreferences sp = PhotoJob.p(MainActivity.this);
+            if ("av".equals(mode)) {
+                sp.edit().putBoolean("on", false).apply();
+                PhotoJob.cancel(MainActivity.this);
+                return "av";
+            }
+            if (!sp.contains("last") || "alle".equals(mode)) {
+                sp.edit().putLong("last", "alle".equals(mode) ? 0 : System.currentTimeMillis() / 1000).apply();
+            }
+            String[] perms = Build.VERSION.SDK_INT >= 33
+                    ? new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"}
+                    : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
+            for (String pm : perms) {
+                if (checkSelfPermission(pm) != PackageManager.PERMISSION_GRANTED) {
+                    runOnUiThread(() -> requestPermissions(perms, REQ_FOTO));
+                    return "perm";
+                }
+            }
+            sp.edit().putBoolean("on", true).apply();
+            PhotoJob.schedule(MainActivity.this);
+            return "på";
+        }
+
+        @JavascriptInterface
+        public String photoStatus() {
+            android.content.SharedPreferences sp = PhotoJob.p(MainActivity.this);
+            try {
+                return new JSONObject().put("on", sp.getBoolean("on", false)).put("count", sp.getLong("count", 0))
+                        .put("when", sp.getLong("when", 0)).put("msg", sp.getString("msg", "")).toString();
+            } catch (Exception e) {
+                return "{}";
+            }
         }
 
         /** Spill av en film/episode fra NAS-en i VLC (eller annen videospiller) fra posisjonen (millisekunder). */

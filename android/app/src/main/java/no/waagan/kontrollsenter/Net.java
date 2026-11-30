@@ -117,6 +117,53 @@ final class Net {
         return new JSONObject().put("name", name).put("base", base);
     }
 
+    /** Strøm en stor fil (bilde/video) med POST uten å lese den inn i minnet. */
+    static String postStream(String url, String token, InputStream in, long size, String type, int timeoutMs)
+            throws Exception {
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        con.setConnectTimeout(timeoutMs);
+        con.setReadTimeout(Math.max(timeoutMs * 8, 120000));
+        if (token != null && !token.isEmpty()) con.setRequestProperty("Authorization", "Bearer " + token);
+        con.setDoOutput(true);
+        con.setRequestMethod("POST");
+        con.setRequestProperty("Content-Type", type);
+        con.setFixedLengthStreamingMode(size);
+        try {
+            try (OutputStream o = con.getOutputStream()) {
+                byte[] buf = new byte[1 << 16];
+                long left = size;
+                int n;
+                while (left > 0 && (n = in.read(buf, 0, (int) Math.min(buf.length, left))) > 0) {
+                    o.write(buf, 0, n);
+                    left -= n;
+                }
+                if (left > 0) throw new Exception("fila ble kortere enn ventet");
+            }
+            int code = con.getResponseCode();
+            InputStream r = code < 400 ? con.getInputStream() : con.getErrorStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (r != null) {
+                byte[] buf = new byte[8192];
+                int k;
+                while ((k = r.read(buf)) > 0 && out.size() < 100_000) out.write(buf, 0, k);
+                r.close();
+            }
+            String txt = out.toString("UTF-8");
+            if (code >= 400) {
+                String err = "PC-en svarte " + code;
+                try {
+                    err = new JSONObject(txt).optString("error", err);
+                } catch (Exception ignored) {
+                    // ikke JSON
+                }
+                throw new Exception(err);
+            }
+            return txt;
+        } finally {
+            con.disconnect();
+        }
+    }
+
     /** Send rå data (f.eks. en .torrent-fil) med POST. */
     static String postBytes(String url, String token, byte[] data, String type, int timeoutMs) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();

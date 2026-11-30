@@ -54,6 +54,7 @@ DEFAULTS = {
     "plakater": True,             # plakat og handling fra Wikipedia for filmer og serier
     "undertekster": True, "undertekst_spraak": "no,en",   # OpenSubtitles (trenger API-nøkkel)
     "musikkliste": True,          # «Alle sanger.m3u» i Felles/Musikk
+    "sky": False, "sky_mapper": [], "sky_kl": "04:30", "sky_fart_mbit": 8,
 }
 
 
@@ -411,6 +412,8 @@ def _plocate():
 def apply():
     c = conf()
     res = [_smb_global(c), _dlna(c), _transmission(c), _smart(c), _spinndown(c), _oppdater(c), _timers(), _plocate()]
+    if os.path.exists(ETC + "/sky.json"):
+        _sky_timer(c)
     tick()
     return {"ok": True, "resultat": res}
 
@@ -723,6 +726,105 @@ def musikkliste():
     if songs:
         write(base + "/Alle sanger.m3u", "#EXTM3U\n" + "\n".join(songs) + "\n", 0o666)
     return len(songs)
+
+
+# ------------------------------------------------------------------ sky-backup (rclone, kryptert)
+SKYLOG = VAR + "/sky.log"
+SKYSTAT = VAR + "/sky.json"
+
+
+def _rclone():
+    if not shutil.which("rclone"):
+        sh(["apt-get", "-y", "-q", "install", "rclone"], timeout=900, env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
+    if not shutil.which("rclone"):
+        raise RuntimeError("rclone kunne ikke installeres på NAS-en")
+    return "rclone"
+
+
+def sky_oppsett(d):
+    """{type, token, passord?} -> fjernlager «sky» + kryptert «skykrypt» (mappa Kontrollsenter-NAS i skyen)."""
+    typ = d.get("type")
+    if typ not in ("drive", "dropbox", "onedrive"):
+        raise ValueError("ukjent skytjeneste")
+    rc = _rclone()
+    tok = d.get("token") or ""
+    json.loads(tok)                                       # må være gyldig JSON fra «rclone authorize»
+    sh([rc, "config", "delete", "sky"])
+    sh([rc, "config", "delete", "skykrypt"])
+    extra = ["scope", "drive"] if typ == "drive" else []
+    r = sh([rc, "config", "create", "sky", typ, "token", tok, *extra, "--non-interactive"], timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or "kunne ikke koble til skyen")
+    pw = d.get("passord") or secrets.token_urlsafe(18)
+    ob = sh([rc, "obscure", pw]).stdout.strip()
+    r = sh([rc, "config", "create", "skykrypt", "crypt", "remote", "sky:Kontrollsenter-NAS", "password", ob,
+            "filename_encryption", "standard", "--non-interactive", "--obscure=false"], timeout=60)
+    if r.returncode != 0:
+        r = sh([rc, "config", "create", "skykrypt", "crypt", "remote=sky:Kontrollsenter-NAS", f"password={ob}"],
+               timeout=60)
+    t = sh([rc, "lsd", "sky:", "--max-depth", "1"], timeout=120)
+    if t.returncode != 0:
+        raise RuntimeError("koblet til, men fikk ikke lest skyen: " + (t.stderr or "").strip()[-200:])
+    write(ETC + "/sky.json", json.dumps({"type": typ, "passord": pw, "t": time.time()}), 0o600)
+    c = conf()
+    c["sky"] = True
+    save_conf(c)
+    _sky_timer(c)
+    return {"ok": True, "passord": pw}
+
+
+def _sky_timer(c):
+    write("/etc/systemd/system/ks-sky.service",
+          "[Unit]\nDescription=Kontrollsenter: sky-backup (kryptert)\nAfter=network-online.target\n[Service]\n"
+          "Type=oneshot\nNice=15\nIOSchedulingClass=idle\nExecStart=/usr/local/sbin/ks-nas sky-kjør\n")
+    write("/etc/systemd/system/ks-sky.timer",
+          f"[Unit]\nDescription=Kontrollsenter: sky-backup hver natt\n[Timer]\nOnCalendar=*-*-* {c.get('sky_kl', '04:30')}:00\n"
+          "Persistent=true\nRandomizedDelaySec=5min\n[Install]\nWantedBy=timers.target\n")
+    sh(["systemctl", "daemon-reload"])
+    sh(["systemctl", "enable" if c.get("sky") else "disable", "--now", "ks-sky.timer"])
+
+
+def sky_kjor():
+    c = conf()
+    if not os.path.exists(ETC + "/sky.json"):
+        return {"feil": "ikke koblet til skyen"}
+    rc = _rclone()
+    mapper = [m for m in (c.get("sky_mapper") or []) if m]
+    st = {"start": time.time(), "mapper": mapper, "ok": True, "feil": []}
+    write(SKYSTAT, json.dumps({**st, "kjorer": True}))
+    stamp = time.strftime("%Y-%m-%d")
+    for m in mapper:
+        share, _s, rel = m.partition("/")
+        try:
+            _root, src = _in_share(share, rel)
+        except ValueError:
+            st["feil"].append(f"{m}: finnes ikke")
+            continue
+        r = sh([rc, "sync", src, f"skykrypt:{m}", "--backup-dir", f"skykrypt:.versjoner/{stamp}/{m}",
+                "--bwlimit", f"{int(c.get('sky_fart_mbit') or 8) * 125}k", "--transfers", "2", "--checkers", "4",
+                "--exclude", ".papirkurv/**", "--exclude", ".versjoner/**", "--log-file", SKYLOG, "--log-level", "NOTICE",
+                "--stats-one-line", "--stats", "0"], timeout=23 * 3600)
+        if r.returncode != 0:
+            st["ok"] = False
+            st["feil"].append(f"{m}: {(r.stderr or '').strip()[-200:] or 'feilet'}")
+    st.update(slutt=time.time(), kjorer=False)
+    write(SKYSTAT, json.dumps(st, ensure_ascii=False))
+    if not st["ok"]:
+        event("sky", "Sky-backup feilet: " + "; ".join(st["feil"])[:300])
+    return st
+
+
+def sky_status():
+    try:
+        s = json.load(open(SKYSTAT))
+    except (OSError, ValueError):
+        s = {}
+    try:
+        k = json.load(open(ETC + "/sky.json"))
+    except (OSError, ValueError):
+        k = {}
+    act_ = sh(["systemctl", "is-active", "ks-sky.service"]).stdout.strip() == "activating"
+    return {"koblet": bool(k), "type": k.get("type"), "sist": s, "kjorer": act_ or s.get("kjorer") and act_}
 
 
 def papirkurv_rydd():
@@ -1046,6 +1148,20 @@ def main(a):
                     res[key] = f"feil: {ex}"
         plass()
         return out(res)
+    if cmd == "sky-oppsett":
+        return out(sky_oppsett(json.loads(sys.stdin.read())))
+    if cmd == "sky-kjør":
+        return out(sky_kjor())
+    if cmd == "sky-start":
+        sh(["systemctl", "start", "--no-block", "ks-sky.service"])
+        return out({"ok": True})
+    if cmd == "sky-status":
+        return out(sky_status())
+    if cmd == "sky-passord":
+        try:
+            return out({"passord": json.load(open(ETC + "/sky.json")).get("passord")})
+        except (OSError, ValueError):
+            return out({"passord": None})
     if cmd == "media":
         return out(media_liste())
     if cmd == "plakater":

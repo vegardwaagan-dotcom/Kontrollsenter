@@ -12,6 +12,7 @@ import nasctl
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = {"ks-nas": "/usr/local/sbin/ks-nas", "ks-del-server": "/usr/local/sbin/ks-del-server"}
 _OK = {"t": 0}
+SUMMARY = {}          # til Android-widgeten: oppdateres av bakgrunnssjekkene (torrent hvert 5. min, NAS hvert 30.)
 
 
 def _local(name):

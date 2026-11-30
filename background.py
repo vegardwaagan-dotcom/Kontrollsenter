@@ -596,6 +596,12 @@ class Background:
                     note(ev["kind"] + str(int(ev["t"])), title, ev["text"])
                 st = nasfunk.status()
                 p, conf = st.get("plass") or {}, st.get("conf") or {}
+                try:
+                    sm_ = nasfunk.smart()
+                    nasfunk.SUMMARY.update(ledig=p.get("ledig"), total=p.get("total"), disk_ok=sm_.get("ok"),
+                                           temp=sm_.get("temp"), t_nas=time.time())
+                except Exception:  # noqa: BLE001
+                    pass
                 day = time.strftime("%Y-%m-%d")
                 if p.get("total") and p["ledig"] / p["total"] < 0.05 and sent.get("full") != day:
                     sent["full"] = day
@@ -652,6 +658,14 @@ class Background:
             try:
                 import nastorrent
                 d = nastorrent.listing()
+                try:
+                    import nasfunk
+                    st_ = d.get("stats") or {}
+                    nasfunk.SUMMARY.update(down=st_.get("down", 0), up=st_.get("up", 0), aktive=st_.get("active", 0),
+                                           ferdig=sum(1 for t in d.get("torrents", []) if t.get("done")),
+                                           t=time.time())
+                except Exception:  # noqa: BLE001
+                    pass
                 try:
                     with open(path, encoding="utf-8") as f:
                         seen = set(json.load(f))

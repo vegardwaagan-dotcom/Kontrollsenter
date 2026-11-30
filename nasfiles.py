@@ -301,6 +301,22 @@ def upload(local, share, folder, name=None):
     return f"{name} er lastet opp ✓"
 
 
+def ensure_dirs(share, folder):
+    """Lag alle mappene i stien (finnes de fra før, er det greit)."""
+    share, folder = _share(share), _clean(folder)
+    parts = [p for p in folder.split("/") if p]
+    base = _fs_base(share, "")
+    if base is not None:
+        os.makedirs(os.path.join(base, *parts), exist_ok=True)
+        return
+    cmds = "; ".join(f'mkdir "{"/".join(parts[:i])}"' for i in range(1, len(parts) + 1))
+    try:
+        _smb(share, cmds, 60)
+    except RuntimeError as e:
+        if "COLLISION" not in str(e) and "finnes" not in str(e).lower():
+            pass                                           # mkdir feiler når mappa finnes – opplastingen viser ev. feil
+
+
 def mkdir(share, folder, name):
     share, folder, name = _share(share), _clean(folder), _name(name)
     base = _fs_base(share, folder)

@@ -103,8 +103,8 @@ class FunkPanel(Gtk.Box):
         self.msg = _lbl(_t("Henter fra NAS-en …"), dim=True, small=True)
         self.append(self.msg)
         self.boxes = {}
-        for key in ("finn", "papirkurv", "dlna", "torrent", "hent", "del", "disk", "plass", "leggetid", "oppdater",
-                    "vekk", "logg"):
+        for key in ("finn", "papirkurv", "dlna", "torrent", "hent", "del", "disk", "plass", "sky", "leggetid",
+                    "oppdater", "vekk", "logg"):
             b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             self.boxes[key] = b
             self.append(b)
@@ -461,6 +461,75 @@ class FunkPanel(Gtk.Box):
         dlg.connect("response", lambda _d, r: r == "ok" and self.setting(
             kvoter={k: int(s.get_value()) for k, s in spins.items() if s.get_value() > 0}))
         dlg.present(self.get_root())
+
+    # ------------------------------------------------------------ sky-backup
+    def _r_sky(self, st):
+        import nassky
+        conf = st["conf"]
+        c, i = _card("☁️ Sky-backup (kryptert)", "Valgte mapper sendes kryptert til skyen hver natt – NAS-en gjør det selv, "
+                                                 "PC-en trenger ikke stå på. Beskytter mot brann, tyveri og diskkrasj.")
+        lb = _lbl(_t("Henter …"), dim=True, small=True)
+        i.append(lb)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        i.append(body)
+
+        def got(s):
+            _clear(body)
+            if isinstance(s, Exception):
+                lb.set_label("✗ " + str(s))
+                return
+            last = s.get("sist") or {}
+            lb.set_label((f"● Koblet til {nassky.PROVIDERS.get(s.get('type'), s.get('type'))}" if s.get("koblet") else
+                          "○ Ikke koblet til en skytjeneste") +
+                         (" · ⏳ sender nå …" if s.get("kjorer") else "") +
+                         (f" · sist {_ago(last.get('slutt'))}: {'✓ OK' if last.get('ok') else '✗ ' + '; '.join(last.get('feil') or [])}"
+                          if last.get("slutt") else ""))
+            row = Gtk.Box(spacing=8)
+            keys = list(nassky.PROVIDERS)
+            dd = Gtk.DropDown.new(Gtk.StringList.new([nassky.PROVIDERS[k] for k in keys]), None)
+            if s.get("type") in keys:
+                dd.set_selected(keys.index(s["type"]))
+            row.append(dd)
+
+            def connect():
+                def done(r):
+                    GLib.idle_add(lambda: (self.say(r), self.refresh(), False)[2])
+                self.say(nassky.connect(keys[dd.get_selected()], done))
+            row.append(_btn("Koble til …" if not s.get("koblet") else "Koble til på nytt …", connect,
+                            None if s.get("koblet") else "suggested-action"))
+            body.append(row)
+            if not s.get("koblet"):
+                return
+            body.append(_lbl(_t("Mapper som sendes:"), small=True))
+            flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4)
+            body.append(flow)
+            chosen, checks = set(conf.get("sky_mapper") or []), []
+
+            def gotc(ch):
+                for m in (ch if not isinstance(ch, Exception) else []):
+                    cb = Gtk.CheckButton(label=m.rstrip("/"), active=m in chosen)
+                    checks.append((m, cb))
+                    flow.append(cb)
+            _bg(nassky.choices, gotc)
+            r2 = Gtk.Box(spacing=8)
+            r2.append(_lbl(_t("Kl.")))
+            kl = _time_entry(conf.get("sky_kl", "04:30"))
+            r2.append(kl)
+            r2.append(_lbl(_t("Maks fart (Mbit/s)")))
+            sp = Gtk.SpinButton.new_with_range(1, 1000, 1)
+            sp.set_value(conf.get("sky_fart_mbit", 8))
+            r2.append(sp)
+            body.append(r2)
+            r3 = Gtk.Box(spacing=8)
+            r3.append(_btn("Lagre", lambda: self.setting(sky=True, sky_kl=kl.get_text(), sky_fart_mbit=int(sp.get_value()),
+                                                        sky_mapper=[m for m, cb in checks if cb.get_active()]),
+                           "suggested-action"))
+            r3.append(_btn("Kjør nå", lambda: self.do(nassky.run_now)))
+            r3.append(_btn("Vis krypteringspassord", lambda: self.do(
+                lambda: "Krypteringspassord (ta vare på det): " + str(nassky.password()))))
+            body.append(r3)
+        _bg(nassky.status, got)
+        self._put("sky", c)
 
     # ------------------------------------------------------------ leggetid
     def _r_leggetid(self, st):

@@ -29,4 +29,5 @@
     <string name="sc_dinner_long">Send «Middag!» til alle PC-ene</string>
     <string name="sc_lock">Lås PC-en</string>
     <string name="sc_lock_long">Lås skjermen på PC-en</string>
+    <string name="w_desc_nas">NAS-en: ledig plass, torrent-fart og diskhelse</string>
 </resources>

@@ -13,6 +13,15 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.20", "Bildebackup, familiealbum, NAS-widget og sky-backup", [
+            "Android: bildebackup – nye bilder og videoer fra telefonen legges i Felles/Bilder/Familie/År/Måned på NAS-en "
+            "(på wifi, hver time). Slå på under NAS-funksjoner › 📷 Bilder – «nye bilder» eller «send alle»",
+            "Familiealbum: bla i alle familiens bilder etter år og måned i mobilappen",
+            "Ny widget «NAS-en» på Android: ledig plass, torrent-fart og diskhelse",
+            "Del en lenke fra nettleseren til «Last ned på NAS-en» – NAS-en henter fila selv (torrent-lenker blir torrenter)",
+            "Sky-backup (NAS-disken › Funksjoner): koble til Google Drive, Dropbox eller OneDrive én gang – valgte mapper "
+            "sendes kryptert hver natt av NAS-en selv, med fartsgrense og gamle versjoner tatt vare på",
+        ]),
     ("1.0.19", "Film og serier fra NAS-en", [
             "Ny fane «Film og serier» (NAS-disken): plakatvegg med alle filmer og serier, handling på norsk, episoder og "
             "søk – plakater og tekst hentes fra Wikipedia av NAS-en hver natt",

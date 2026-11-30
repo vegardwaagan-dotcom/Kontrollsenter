@@ -16,7 +16,7 @@ abstract class KsWidget extends AppWidgetProvider {
     static final String ACT = "no.waagan.kontrollsenter.WIDGET_ACTION";
     static final Class<?>[] ALL = {StatusWidget.class, TempWidget.class, QuickWidget.class, FamilyWidget.class,
             BatteryWidget.class, PlaytimeWidget.class, PickWidget.class, GameWidget.class, ChatWidget.class,
-            CalendarWidget.class};
+            CalendarWidget.class, NasWidget.class};
 
     abstract int layout();
 

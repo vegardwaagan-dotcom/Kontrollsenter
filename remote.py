@@ -455,7 +455,8 @@ def do_action(win, a):
                   "del_slett": lambda: nasfunk.del_slett(str(a.get("token") or "")),
                   "vekk": lambda: nasfunk.vekk(str(a.get("mac") or "")),
                   "smart_test": nasfunk.smart_test,
-                  "plass_ny": lambda: (nasfunk.plass(ny=True), "Lager oversikten – noen minutter")[1]}.get(op)
+                  "plass_ny": lambda: (nasfunk.plass(ny=True), "Lager oversikten – noen minutter")[1],
+                  "sky_kjor": lambda: __import__("nassky").run_now()}.get(op)
             if not fn:
                 raise ValueError("ukjent NAS-funksjon")
             return True, fn()
@@ -1539,6 +1540,7 @@ def _handler(remote):
                         fn = {"status": nasfunk.status, "papirkurv": nasfunk.papirkurv, "hent": nasfunk.hent_liste,
                               "del": nasfunk.del_liste, "plass": nasfunk.plass, "smart": nasfunk.smart,
                               "logg": lambda: nasfunk.logg(100), "pcs": nasfunk.pcs,
+                              "sky": lambda: __import__("nassky").status(),
                               "finn": lambda: nasfunk.finn((q.get("q") or [""])[0])}.get(w)
                         if not fn:
                             return self._send(400, {"error": "ukjent"})
@@ -1654,6 +1656,8 @@ def _handler(remote):
                             left -= len(chunk)
                     if left:
                         return self._send(400, {"error": "opplastingen ble avbrutt"})
+                    if (q.get("mkdirs") or [""])[0] == "1":       # bildebackup: lag År/Måned-mappene
+                        nasfiles.ensure_dirs((q.get("share") or [""])[0], (q.get("path") or [""])[0])
                     msg = nasfiles.upload(tmp, (q.get("share") or [""])[0], (q.get("path") or [""])[0],
                                           (q.get("name") or [""])[0])
                     return self._send(200, {"ok": True, "msg": msg})

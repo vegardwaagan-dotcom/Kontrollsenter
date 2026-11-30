@@ -91,6 +91,12 @@ def data(win):
                              "charging": d.get("charging"), "full": d.get("full")} for d in (s.get("batteries") or {}).get("devices", [])]
     except Exception:  # noqa: BLE001
         out["batteries"] = []
+    try:                                              # NAS-widgeten på Android
+        import nasfunk
+        if nasfunk.SUMMARY:
+            out["nas"] = dict(nasfunk.SUMMARY)
+    except Exception:  # noqa: BLE001
+        pass
     try:                                              # til «Velg selv»-widgeten på Android
         info = s.get("info") or {}
         out["ping_ms"] = (info.get("ping") or {}).get("ms")

@@ -6,7 +6,7 @@
   const esc3 = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const hum = (n) => { const u = ["B", "kB", "MB", "GB", "TB"]; let i = 0; n = n || 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; };
   const ago = (t) => { if (!t) return "aldri"; const d = Date.now() / 1000 - t; return d < 90 ? "nå nettopp" : d < 5400 ? Math.round(d / 60) + " min siden" : d < 129600 ? Math.round(d / 3600) + " t siden" : new Date(t * 1000).toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
-  const tabs = [["film", "🎬 Film"], ["finn", "🔎 Søk"], ["kurv", "🗑 Papirkurv"], ["hent", "⬇️ Last ned"], ["del", "🔗 Lenker"], ["plass", "📊 Plass"],
+  const tabs = [["film", "🎬 Film"], ["bilder", "📷 Bilder"], ["finn", "🔎 Søk"], ["kurv", "🗑 Papirkurv"], ["hent", "⬇️ Last ned"], ["del", "🔗 Lenker"], ["plass", "📊 Plass"],
     ["valg", "⚙️ Valg"], ["vekk", "⏻ Vekk PC"], ["logg", "📜 Logg"], ["kopi", "💾 Sikkerhetskopi"]];
   const card = document.createElement("div");
   card.className = "card full-only"; card.id = "c-nas-funk";
@@ -37,6 +37,34 @@
     toast("Åpner " + (title || "videoen") + (j.pos ? " fra " + Math.floor(j.pos / 60) + " min" : ""));
   }
   const views = {
+    async bilder(sti) {
+      sti = typeof sti === "string" ? sti : "Bilder/Familie";
+      let ctl = "";
+      if (window.KS && KS.photoBackup) {
+        let st = {}; try { st = JSON.parse(KS.photoStatus()); } catch (e) {}
+        ctl = `<div class="card"><b>📤 Bildebackup fra denne telefonen</b><p class="small">${st.on ? "● På – nye bilder og videoer sendes til Felles/Bilder/Familie/År/Måned på wifi (hver time)" : "○ Av"}${st.count ? " · " + st.count + " sendt" : ""}${st.msg ? " · " + esc3(st.msg) : ""}</p>` +
+          (st.on ? '<button class="soft small" data-fb="av">Slå av</button>' : '<button class="primary small" data-fb="nye">Slå på (nye bilder)</button><button class="soft small" data-fb="alle">Slå på og send alle</button>') + "</div>";
+      }
+      let r; try { r = await api("/api/nas/list?share=Felles&path=" + encodeURIComponent(sti), undefined, 60000); }
+      catch (e) { r = { items: [] }; }
+      const items = r.items || [];
+      const dirs = items.filter((x) => x.dir), pics = items.filter((x) => !x.dir && /\.(jpe?g|png|webp|heic|gif)$/i.test(x.name));
+      const vids = items.filter((x) => !x.dir && /\.(mp4|mov|mkv|3gp|webm)$/i.test(x.name));
+      const file = (n) => `/api/nas/file?share=Felles&path=${encodeURIComponent(sti + "/" + n)}&k=${encodeURIComponent(token)}`;
+      body().innerHTML = ctl + `<p class="dim">📁 ${esc3(sti)}</p>` + (sti !== "Bilder/Familie" ? '<button class="soft small" id="nf-up">‹ Opp</button>' : "") +
+        dirs.sort((a, b) => b.name.localeCompare(a.name)).map((d) => `<button class="soft small" data-d="${esc3(d.name)}">📁 ${esc3(d.name)}</button>`).join(" ") +
+        '<div class="nf-grid">' + pics.slice(0, 120).map((p) => `<a href="${file(p.name)}" target="_blank"><img loading="lazy" class="nf-pic" src="${file(p.name)}" alt=""></a>`).join("") +
+        vids.slice(0, 40).map((v) => `<a href="${file(v.name)}" target="_blank" class="nf-noimg">▶</a>`).join("") + "</div>" +
+        (!dirs.length && !pics.length && !vids.length ? '<p class="dim">Ingen bilder her ennå.</p>' : "");
+      card.querySelectorAll("[data-d]").forEach((b) => b.onclick = () => views.bilder(sti + "/" + b.dataset.d));
+      if ($f("#nf-up")) $f("#nf-up").onclick = () => views.bilder(sti.split("/").slice(0, -1).join("/"));
+      card.querySelectorAll("[data-fb]").forEach((b) => b.onclick = () => {
+        const r2 = KS.photoBackup(b.dataset.fb);
+        if (r2 === "perm") toast("Gi appen lov til å lese bilder og videoer");
+        else toast(r2 === "av" ? "Bildebackup er slått av" : "Bildebackup er på – første sending starter snart");
+        setTimeout(() => views.bilder(sti), 600);
+      });
+    },
     async film() {
       const r = await api("/api/nas/media", undefined, 60000);
       const list = r.media || [];
@@ -116,7 +144,8 @@
         sw("leggetid", "🌙 Leggetid" + (st.leggetid_aktiv ? " (stengt nå)" : "")) + `<div class="row">fra ${tm("leggetid_fra")} til ${tm("leggetid_til")}</div>` +
         `<input id="nf-ips" placeholder="IP-adresser som stenges ute, med mellomrom" value="${esc3((c.leggetid_ip || []).join(" "))}">` +
         sw("auto_oppdater", "🔄 Debian-oppdateringer om natta") + sw("ukesrapport", "📬 Ukesrapport søndag") +
-        '<button class="primary small" id="nf-save">Lagre</button>';
+        '<button class="primary small" id="nf-save">Lagre</button><div id="nf-sky" class="small dim">☁️ Sky-backup: henter …</div>';
+      get("sky").then((s) => { const l = s.sist || {}; $f("#nf-sky").innerHTML = "☁️ Sky-backup: " + (s.koblet ? "koblet til " + esc3(s.type) + (l.slutt ? " · sist " + ago(l.slutt) + (l.ok ? " ✓" : " ✗") : "") + ' <button class="soft small" id="nf-skyrun">Kjør nå</button>' : "ikke satt opp (gjøres på PC-en: NAS-disken › Funksjoner)"); const b = $f("#nf-skyrun"); if (b) b.onclick = () => doF("sky_kjor"); }).catch(() => {});
       $f("#nf-save").onclick = async () => {
         const set = {};
         card.querySelectorAll("[data-k]").forEach((i) => set[i.dataset.k] = i.checked);
@@ -143,4 +172,5 @@
     },
   };
   card.querySelectorAll("[data-nf]").forEach((b) => b.onclick = () => show(b.dataset.nf));
+  window.ksPhotoPermission = (ok) => { toast(ok ? "Bildebackup er på – første sending starter snart" : "Fikk ikke lov til å lese bildene"); if (cur === "bilder") show("bilder"); };
 })();

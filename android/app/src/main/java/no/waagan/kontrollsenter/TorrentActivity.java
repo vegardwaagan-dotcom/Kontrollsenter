@@ -30,7 +30,10 @@ public class TorrentActivity extends Activity {
             Uri d = i.getData();
             if (Intent.ACTION_SEND.equals(i.getAction())) {
                 String t = i.getStringExtra(Intent.EXTRA_TEXT);
-                if (t != null && t.trim().startsWith("magnet:")) magnet = t.trim();
+                if (t != null) {                                   // magnetlenke eller vanlig nedlastingslenke
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(magnet:\\?\\S+|https?://\\S+)").matcher(t);
+                    if (m.find()) magnet = m.group(1);
+                }
                 @SuppressWarnings("deprecation")
                 Uri s = i.getParcelableExtra(Intent.EXTRA_STREAM);
                 if (s != null) file = s;
@@ -47,14 +50,15 @@ public class TorrentActivity extends Activity {
         }
         String name = magnet == null ? fileName(file) : magnet.startsWith("magnet:") ? magnetName(magnet)
                 : String.valueOf(Uri.parse(magnet).getLastPathSegment());
+        boolean plain = magnet != null && !magnet.startsWith("magnet:") && !magnet.toLowerCase().contains(".torrent");
         final String m = magnet;
         final Uri f = file;
         new AlertDialog.Builder(this)
                 .setTitle("Last ned på NAS-en?")
-                .setMessage(name + "\n\nTorrenten legges til i nedlastingene på NAS-en. Den lastes ned der – "
-                        + "telefonen trenger ikke være på.")
+                .setMessage(name + "\n\n" + (plain ? "NAS-en henter fila selv til Felles/Nedlastninger" : "Torrenten legges "
+                        + "til i nedlastingene på NAS-en") + ". Den lastes ned der – telefonen trenger ikke være på.")
                 .setPositiveButton("Last ned", (dlg, w) -> send(m, f, false))
-                .setNeutralButton("Legg til på pause", (dlg, w) -> send(m, f, true))
+                .setNeutralButton(plain ? null : "Legg til på pause", plain ? null : (dlg, w) -> send(m, f, true))
                 .setNegativeButton("Avbryt", (dlg, w) -> finish())
                 .setOnCancelListener((dlg) -> finish())
                 .show();
@@ -68,7 +72,11 @@ public class TorrentActivity extends Activity {
                 JSONObject t = Net.target(this);
                 String base = t.getString("base");
                 String tok = Net.token(this, t.optString("name"));
-                if (magnet != null) {
+                if (magnet != null && !magnet.startsWith("magnet:") && !magnet.toLowerCase().contains(".torrent")) {
+                    JSONObject body = new JSONObject().put("a", "nas").put("do", "funk").put("op", "hent").put("url", magnet);
+                    JSONObject r = new JSONObject(Net.request(base + "/api/action", tok, body.toString(), 8000));
+                    msg = r.optBoolean("ok") ? "⬇ " + r.optString("msg") : "Feil: " + r.optString("msg");
+                } else if (magnet != null) {
                     JSONObject body = new JSONObject().put("a", "nas").put("do", "torrent").put("op", "add")
                             .put("uri", magnet).put("paused", paused);
                     JSONObject r = new JSONObject(Net.request(base + "/api/action", tok, body.toString(), 8000));
