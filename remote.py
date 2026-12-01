@@ -1551,9 +1551,12 @@ def _handler(remote):
                 if not self._auth():
                     return
                 if p in ("/api/nas/list", "/api/nas/shares", "/api/nas/ctl", "/api/nas/torrents", "/api/nas/ts", "/api/nas/terminal",
-                         "/api/nas/funk", "/api/nas/kopi", "/api/nas/media", "/api/sky/list"):
+                         "/api/nas/funk", "/api/nas/kopi", "/api/nas/media", "/api/sky/list", "/api/nas/stats"):
                     if (getattr(self, "device", None) or {}).get("role", "full") != "full":
                         return self._send(403, {"error": "denne enheten har begrenset tilgang"})
+                    if p == "/api/nas/stats":                # levende målinger (måleren går mens noen ser på)
+                        import nasstat
+                        return self._send(200, nasstat.snapshot())
                     if p == "/api/nas/ctl":
                         import nasctl
                         try:

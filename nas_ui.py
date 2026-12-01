@@ -99,6 +99,9 @@ class NasPage(TabbedPage):
         import nasctl_ui
         self.ctl_panel = nasctl_ui.NasCtlPanel()
         self.box.append(self.ctl_panel)
+        self.tab("maling", "Målinger")
+        import nasstat_ui
+        self.box.append(nasstat_ui.StatsPanel())
         self.tab("torrent", "Torrent")
         import nastorrent_ui
         self.torrent_panel = nastorrent_ui.TorrentPanel()
@@ -129,7 +132,7 @@ class NasPage(TabbedPage):
         self._loaded = False
 
     def set_control_enabled(self, enabled):
-        for name in ("styring", "torrent", "funksjoner", "film"):
+        for name in ("styring", "maling", "torrent", "funksjoner", "film"):
             child = self.stack.get_child_by_name(name)
             if child is None:
                 continue

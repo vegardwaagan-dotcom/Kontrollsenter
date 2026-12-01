@@ -19,9 +19,13 @@ const calm = () => document.body.classList.contains("eco") || matchMedia("(prefe
 
 let dashPreset = (() => { try { return localStorage.getItem("ks_dash_preset") || "standard"; } catch (e) { return "standard"; } })();
 const dashKey = () => DASH_KEY + (dashPreset === "standard" ? "" : "@" + dashPreset);
-const DEF_HIDDEN = ["down", "cal"];
+const DEF_HIDDEN = ["down", "cal", "nas"];
 function dashLoad() { try { return JSON.parse(localStorage.getItem(dashKey())) || {}; } catch (e) { return {}; } }
-function dashHidden() { const d = dashLoad(); return new Set(d.hidden || DEF_HIDDEN); }
+function dashHidden() {
+  const d = dashLoad(), h = new Set(d.hidden || DEF_HIDDEN);
+  if (d.order) DEF_HIDDEN.forEach((k) => { if (!d.order.includes(k)) h.add(k); });   // nye kort: skjult til du velger dem
+  return h;
+}
 function dashSave() {
   const d = { order: dashItems().map((e) => e.dataset.k), size: {}, hidden: dashItems().filter((e) => e.classList.contains("dhid")).map((e) => e.dataset.k) };
   dashItems().forEach((e) => (d.size[e.dataset.k] = e.dataset.sz));

@@ -1214,3 +1214,15 @@ html:root { --gap: 16px; }
 /* samtaler: legg på = rød når du er i en samtale, grå ellers */
 button.hangup { background: #e01b24; color: #fff; font-weight: 700; }
 button.hangup:disabled { background: var(--card2); color: var(--dim); box-shadow: none; opacity: 1; }
+
+/* NAS-målinger */
+.nasstat h3 { font-size: 0.95em; margin: 14px 0 4px; }
+.ns-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 6px 0; }
+.ns-tile { background: var(--card2); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.ns-big { font-size: 1.35em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ns-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 6px; }
+.ns-row b { font-size: 1.15em; font-variant-numeric: tabular-nums; }
+.ns-v { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.ns-bar { flex: 1; min-width: 40px; height: 6px; border-radius: 3px; background: var(--card2); overflow: hidden; }
+.ns-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--c1), var(--c2, var(--gb))); }
+#c-nasstat { cursor: pointer; }

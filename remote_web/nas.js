@@ -118,8 +118,10 @@
     + '<p class="dim small" id="nctl-st">Trykk ↻ for å hente Debian 12-status</p>'
     + '<div class="chips" role="tablist" aria-label="NAS-styring">'
     + '<button class="soft small" id="nctl-tab-status" role="tab" aria-selected="true">Oversikt</button>'
+    + '<button class="soft small" id="nctl-tab-stats" role="tab" aria-selected="false">Målinger</button>'
     + '<button class="soft small" id="nctl-tab-torrents" role="tab" aria-selected="false">Torrent</button></div>'
-    + '<div id="nctl-body" role="tabpanel"></div><div id="nctl-torrents" role="tabpanel" hidden></div>';
+    + '<div id="nctl-body" role="tabpanel"></div><div id="nctl-stats" role="tabpanel" class="nasstat" hidden></div>'
+    + '<div id="nctl-torrents" role="tabpanel" hidden></div>';
   host.appendChild(ctlCard);
   const $c = (s) => ctlCard.querySelector(s);
   let ctlLoaded = false;
@@ -129,6 +131,10 @@
     ctlTab = name;
     $c("#nctl-body").hidden = name !== "status";
     $c("#nctl-torrents").hidden = name !== "torrents";
+    $c("#nctl-stats").hidden = name !== "stats";
+    $c("#nctl-tab-stats").setAttribute("aria-selected", name === "stats");
+    $c("#nctl-tab-stats").classList.toggle("on", name === "stats");
+    if (window.nasStatsWatch) nasStatsWatch($c("#nctl-stats"), name === "stats", false);
     $c("#nctl-tab-status").setAttribute("aria-selected", name === "status");
     $c("#nctl-tab-torrents").setAttribute("aria-selected", name === "torrents");
     $c("#nctl-tab-status").classList.toggle("on", name === "status");
@@ -406,6 +412,8 @@
   };
   $c("#nctl-tab-status").onclick = () => selectCtlTab("status");
   $c("#nctl-tab-torrents").onclick = () => selectCtlTab("torrents");
+  $c("#nctl-tab-stats").onclick = () => selectCtlTab("stats");
+  window.nasOpenStats = () => { setTab("kontroll"); selectCtlTab("stats"); setTimeout(() => ctlCard.scrollIntoView({ behavior: "smooth" }), 80); };
   new IntersectionObserver((es) => { if (!ctlLoaded && es.some((e) => e.isIntersecting)) { ctlLoaded = true; loadCtl(); } }).observe(ctlCard);
   // ---- Tailscale på NAS-en (utenfor hjemmet) ----
   const tsCard = document.createElement("div");

@@ -473,7 +473,8 @@ class MonitorWindow(Adw.ApplicationWindow):
                         "flis-play": "Spilletid i dag", "flis-price": "Strømpris nå", "flis-weather": "Været",
                         "flis-cal": "Neste avtale", "flis-today": "Dagen i dag", "batterier": "Batterier", "strommodus": "Strømmodus (kort)",
                         "vifter": "Vifter", "cpu": "CPU-graf", "mem": "Minne", "gpu": "GPU-graf", "disk": "Disk",
-                        "net": "Nettverk", "space": "Diskplass", "temps": "Temperaturer", "bat": "Batteri"}
+                        "net": "Nettverk", "space": "Diskplass", "temps": "Temperaturer", "bat": "Batteri",
+                        "nas": "NAS-disken"}
         # hilsenen og knappene brytes til to linjer i smale vinduer (før krevde raden over 1000 px)
         hero = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, min_children_per_line=1, max_children_per_line=2,
                            column_spacing=16, row_spacing=6, homogeneous=False)
@@ -574,6 +575,11 @@ class MonitorWindow(Adw.ApplicationWindow):
         self.diskspace = DiskSpaceCard()
         flow.add("space", self.diskspace, 9, on_click=lambda: self.open_details("disk"))
         flow.add("temps", self.c_temp, 9, on_click=lambda: self.open_details("temps"))
+        try:                                  # NAS-målinger – av som standard (slås på under «Vis skjulte»)
+            import nasstat_ui
+            flow.add("nas", nasstat_ui.NasCard(), 9, on_click=lambda: nasstat_ui.open_stats(self), hidden=True)
+        except Exception:  # noqa: BLE001
+            applog.log.exception("NAS-kortet")
         flow.finish()
         flow.on_edit_request = lambda: self.edit_btn.set_active(not self.edit_btn.get_active())
         page.append(topbar)                   # Tilbakestill nederst – sjelden brukt

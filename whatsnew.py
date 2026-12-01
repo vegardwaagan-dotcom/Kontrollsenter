@@ -13,6 +13,15 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.34", "Målinger fra NAS-disken", [
+            "NAS-disken › Målinger: prosessor, minne, temperaturer, disk (fart, helse, SMART, om den spinner), plass, "
+            "nettverk og Tailscale, tjenester, torrent og de mest aktive prosessene – med grafer for siste 30 minutter",
+            "Nytt kort «NAS-disken» på Oversikt – av som standard, slås på under Tilpass › Vis skjulte. Klikk åpner "
+            "Målinger",
+            "Det samme i mobilappen: NAS-styring › Målinger, og kortet på Oversikt (også av som standard)",
+            "Målingene hentes bare mens du ser på dem, og koster under 1 % av NAS-ens prosessor",
+            "Nye kort på Oversikt holder seg skjult også for dem som har lagret sitt eget oppsett",
+        ]),
     ("1.0.33", "Automatisk start som virker på raske maskiner", [
             "Rettet: startet Kontrollsenter ved innlogging før skjermen var klar (vanlig på raske PC-er med CachyOS/"
             "KDE), krasjet det stille. Nå venter det på skjermen og starter når den er klar",

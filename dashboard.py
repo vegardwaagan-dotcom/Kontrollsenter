@@ -223,7 +223,7 @@ class Dash(Gtk.Widget):
         saved = _load().get(self.ckey(), {})
         if hidden:
             self._def_hidden.add(key)
-            if "hidden" not in saved:
+            if "hidden" not in saved or key not in (saved.get("order") or []):   # nytt kort: skjult til du velger det
                 self.hidden.add(key)
         sz = int((saved.get("size") or {}).get(key, size))
         if sz not in self.sizes:
