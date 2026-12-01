@@ -2003,4 +2003,24 @@ if __name__ == "__main__":
             winsupport.wait_until_free(15)
         elif winsupport.already_running():         # vis vinduet til den som kjører, og avslutt
             sys.exit(0)
+    elif not (Gtk.init_check() and Gdk.Display.get_default() is not None):
+        # Startet ved innlogging før skjermen (Wayland/X) er klar – vanlig på raske maskiner (f.eks. CachyOS).
+        # Vent på skjermen og start på nytt i stedet for å krasje (samme prosess, så systemd stopper oss ikke).
+        _left = int(os.environ.get("KS_DISPLAY_WAIT", "60"))
+        if _left > 0 and ("--hidden" in sys.argv or "--restarted" in sys.argv or "--tray" in sys.argv):
+            applog.log.warning("Skjermen er ikke klar ennå (WAYLAND_DISPLAY=%s DISPLAY=%s) – prøver igjen",
+                               os.environ.get("WAYLAND_DISPLAY"), os.environ.get("DISPLAY"))
+            _time_mod.sleep(2)
+            try:                                   # hent skjermvariablene som skrivebordet har lagt inn i systemd
+                _env = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True,
+                                      text=True, timeout=5).stdout
+                for _ln in _env.splitlines():
+                    _k, _, _v = _ln.partition("=")
+                    if _k in ("WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE",
+                              "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR") and _v and not os.environ.get(_k):
+                        os.environ[_k] = _v
+            except (OSError, subprocess.SubprocessError):
+                pass
+            os.environ["KS_DISPLAY_WAIT"] = str(_left - 1)
+            os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), *sys.argv[1:]])
     MonitorApp().run(None)

@@ -13,6 +13,14 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.33", "Automatisk start som virker på raske maskiner", [
+            "Rettet: startet Kontrollsenter ved innlogging før skjermen var klar (vanlig på raske PC-er med CachyOS/"
+            "KDE), krasjet det stille. Nå venter det på skjermen og starter når den er klar",
+            "Programmer › Oppstart › «Sjekk» ved Kontrollsenter: viser hva som skjedde ved siste innlogging (KDE/"
+            "systemd sin status og logg), med «Kopier» og «Reparer»",
+            "Oppstartsfila bruker full sti til Python og Kontrollsenter",
+            "Hyprland: å slå automatisk start av/på oppdaterer Hyprland-oppsettet med en gang (før: først neste start)",
+        ]),
     ("1.0.32", "Strømmodus virker på CachyOS og Arch", [
             "Rettet: knappene i Strømmodus ble låst for godt hvis strømtjenesten startet etter Kontrollsenter – nå "
             "vekkes tjenesten, og knappene låses opp av seg selv når den er klar",
