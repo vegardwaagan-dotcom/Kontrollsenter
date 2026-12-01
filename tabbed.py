@@ -56,9 +56,17 @@ class TabbedPage(Gtk.Box):
         for side, v in (("top", 8), ("bottom", 2), ("start", 12), ("end", 12)):
             getattr(bar, f"set_margin_{side}")(v)
         self.tabbar = bar
-        # mange faner: rull sideveis i stedet for å gjøre hele siden bredere enn vinduet
+        # mange faner / smalt vindu: fanene legger seg på en ny linje under (rulling sideveis bare som reserve)
+        wrapped = False
+        try:
+            import wraprows
+            bar.set_layout_manager(wraprows.WrapLayout(4))
+            wrapped = True
+        except Exception:  # noqa: BLE001
+            pass
         tsc = Gtk.ScrolledWindow(child=bar, vscrollbar_policy=Gtk.PolicyType.NEVER,
-                                 hscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True)
+                                 hscrollbar_policy=Gtk.PolicyType.NEVER if wrapped else Gtk.PolicyType.AUTOMATIC,
+                                 propagate_natural_height=True)
         self.append(tsc)
         self.append(self.stack)
 

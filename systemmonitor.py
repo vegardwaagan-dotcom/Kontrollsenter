@@ -196,7 +196,48 @@ def _visits_add(name):
 _VC = {}
 
 
+GEOMETRY = os.path.expanduser("~/.config/systemmonitor/vindu.json")
+MIN_W, MIN_H = 460, 520
+
+
+def _load_geometry():
+    try:
+        with open(GEOMETRY, encoding="utf-8") as f:
+            d = json.load(f)
+        if int(d.get("w", 0)) >= 200 and int(d.get("h", 0)) >= 200:
+            return {"w": int(d["w"]), "h": int(d["h"]), "max": bool(d.get("max"))}
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
 class MonitorWindow(Adw.ApplicationWindow):
+    def _geometry_changed(self, *_):
+        """Husk vindusstørrelsen (lagres et sekund etter siste endring – overlever lukking, avslutning og omstart)."""
+        if not self._geo_t:
+            self._geo_t = GLib.timeout_add(1000, self._save_geometry)
+
+    def _save_geometry(self):
+        self._geo_t = 0
+        if os.environ.get("SYSTEMMONITOR_APP_ID"):          # tester og skjermbilder rører ikke brukerens vindu
+            return False
+        d = _load_geometry() or {}
+        mx = self.is_maximized()
+        if not mx and not self.is_fullscreen():             # maksimert: behold den vanlige størrelsen til senere
+            w, h = self.get_default_size()
+            if w >= MIN_W and h >= MIN_H:
+                d.update(w=w, h=h)
+        d["max"] = mx
+        if "w" in d:
+            try:
+                os.makedirs(os.path.dirname(GEOMETRY), exist_ok=True)
+                with open(GEOMETRY + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(d, f)
+                os.replace(GEOMETRY + ".tmp", GEOMETRY)
+            except OSError:
+                pass
+        return False
+
     def __init__(self, app):
         try:                                             # rydd etter forrige utgave (zombier, gamle overlay) + diskvakt
             import housekeeping
@@ -205,13 +246,25 @@ class MonitorWindow(Adw.ApplicationWindow):
             pass
         super().__init__(application=app, title="Kontrollsenter")
         geo = _monitor_geometry()
-        if geo and geo.height >= 900:
+        saved = _load_geometry()
+        self.set_size_request(MIN_W, MIN_H)                # mindre enn dette blir for trangt – låses her
+        if saved:                                          # størrelsen fra sist (passet inn på skjermen)
+            w, h = saved["w"], saved["h"]
+            if geo:
+                w, h = min(w, geo.width), min(h, geo.height)
+            self.set_default_size(max(MIN_W, w), max(MIN_H, h))
+            if saved.get("max"):
+                self.maximize()
+        elif geo and geo.height >= 900:
             h = int(geo.height * 0.88)
             w = int(min(geo.width * 0.7, h * 1.45))
             self.set_default_size(w, h)
         else:
             self.set_default_size(1000, 760)
             self.maximize()
+        self._geo_t = 0
+        for prop in ("default-width", "default-height", "maximized"):
+            self.connect("notify::" + prop, self._geometry_changed)
         self.add_css_class("sysmon")
         import theme as ks_theme
         ks_theme.load()
@@ -672,6 +725,13 @@ class MonitorWindow(Adw.ApplicationWindow):
         except Exception:  # noqa: BLE001
             pass
         stack.connect("notify::visible-child-name", self._on_tab)
+        try:                                                     # knapperader som bryter linjen i smale vinduer
+            import wraprows
+            self._wrap_soon = wraprows.install(self, lambda: self.stack.get_visible_child())
+            stack.connect("notify::visible-child-name", lambda *_: (GLib.timeout_add(450, lambda: (
+                self._wrap_soon(), False)[1]), GLib.timeout_add(1700, lambda: (self._wrap_soon(), False)[1])))
+        except Exception:  # noqa: BLE001
+            applog.log.exception("knapperader")
         stack.connect("notify::visible-child-name", self._sync_sidebar)
 
         def _fx(s, _p):
@@ -893,6 +953,10 @@ class MonitorWindow(Adw.ApplicationWindow):
         tray = ["--tray"] if hidden else []
 
         def restart():
+            try:
+                self._save_geometry()
+            except Exception:  # noqa: BLE001
+                pass
             try:
                 set_overlay(False)
                 self.fans.all_auto_now()
