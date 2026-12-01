@@ -77,6 +77,82 @@
 :root[data-skin="lett"] .tabs { background: var(--bg2) !important; border-radius: 0 !important; box-shadow: none !important;
   margin: 0 !important; }
 :root[data-skin="lett"] canvas.live-bg, :root[data-skin="lett"] .spark { display: none; }
+:root[data-skin="windows"] { --bg: #202020 !important; --bg2: #1c1c1c !important; --card: #2b2b2b !important; --card2: #323232 !important; --fg: #ffffff !important; --dim: #c5c5c5 !important; --line: #3a3a3a !important; --acc: #60cdff !important; --acc2: #60cdff !important; --ga: #60cdff !important; --gb: #60cdff !important; --c1: #60cdff !important; --grad: #60cdff !important; --r: 8px; --shadow: none; color-scheme: dark; }
+:root[data-skin="windows"][data-theme="light"], :root[data-skin="windows"][data-theme="papir"] { --bg: #f3f3f3 !important; --bg2: #ebebeb !important; --card: #fbfbfb !important; --card2: #f0f0f0 !important; --fg: #1b1b1b !important; --dim: #5d5d5d !important; --line: #e0e0e0 !important; --acc: #005fb8 !important; --acc2: #005fb8 !important; --ga: #005fb8 !important; --gb: #005fb8 !important; --c1: #005fb8 !important; --grad: #005fb8 !important; color-scheme: light; }
+@media (prefers-color-scheme: light) { :root[data-skin="windows"]:not([data-theme]) { --bg: #f3f3f3 !important; --bg2: #ebebeb !important; --card: #fbfbfb !important; --card2: #f0f0f0 !important; --fg: #1b1b1b !important; --dim: #5d5d5d !important; --line: #e0e0e0 !important; --acc: #005fb8 !important; --acc2: #005fb8 !important; --ga: #005fb8 !important; --gb: #005fb8 !important; --c1: #005fb8 !important; --grad: #005fb8 !important; color-scheme: light; } }
+:root[data-skin="windows"] body { font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Selawik", "Noto Sans", sans-serif; background: var(--bg) !important; }
+:root[data-skin="windows"] body::before, :root[data-skin="windows"] body::after, :root[data-skin="windows"] canvas.live-bg { display: none !important; }
+:root[data-skin="windows"] * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+:root[data-skin="kde"] { --bg: #202326 !important; --bg2: #1b1e20 !important; --card: #292c30 !important; --card2: #31363b !important; --fg: #fcfcfc !important; --dim: #a1a9b1 !important; --line: #3f4449 !important; --acc: #3daee9 !important; --acc2: #3daee9 !important; --ga: #3daee9 !important; --gb: #3daee9 !important; --c1: #3daee9 !important; --grad: #3daee9 !important; --r: 5px; --shadow: none; color-scheme: dark; }
+:root[data-skin="kde"][data-theme="light"], :root[data-skin="kde"][data-theme="papir"] { --bg: #eff0f1 !important; --bg2: #e3e5e7 !important; --card: #fcfcfc !important; --card2: #eceef0 !important; --fg: #232629 !important; --dim: #707d8a !important; --line: #c9ced3 !important; --acc: #3daee9 !important; --acc2: #3daee9 !important; --ga: #3daee9 !important; --gb: #3daee9 !important; --c1: #3daee9 !important; --grad: #3daee9 !important; color-scheme: light; }
+@media (prefers-color-scheme: light) { :root[data-skin="kde"]:not([data-theme]) { --bg: #eff0f1 !important; --bg2: #e3e5e7 !important; --card: #fcfcfc !important; --card2: #eceef0 !important; --fg: #232629 !important; --dim: #707d8a !important; --line: #c9ced3 !important; --acc: #3daee9 !important; --acc2: #3daee9 !important; --ga: #3daee9 !important; --gb: #3daee9 !important; --c1: #3daee9 !important; --grad: #3daee9 !important; color-scheme: light; } }
+:root[data-skin="kde"] body { font-family: "Noto Sans", "Inter", "Segoe UI", sans-serif; background: var(--bg) !important; }
+:root[data-skin="kde"] body::before, :root[data-skin="kde"] body::after, :root[data-skin="kde"] canvas.live-bg { display: none !important; }
+:root[data-skin="kde"] * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* ---------- Windows (mobil/TV) ---------- */
+:root[data-skin="windows"] body { background-image: linear-gradient(160deg, color-mix(in srgb, var(--acc) 7%, var(--bg)), var(--bg) 55%) !important;
+  background-attachment: fixed !important; }
+:root[data-skin="windows"] .card, :root[data-skin="windows"] .tile { border-radius: 8px; border: 1px solid var(--line); box-shadow: 0 2px 4px rgba(0,0,0,.12);
+  background: var(--card) !important; background-image: none !important; }
+:root[data-skin="windows"] h2 { text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 600; color: var(--fg); }
+:root[data-skin="windows"] h1 { font-weight: 600; }
+:root[data-skin="windows"] .tile .name { text-transform: none; letter-spacing: 0; font-weight: 400; }
+:root[data-skin="windows"] button { border-radius: 4px !important; box-shadow: none !important; background-image: none !important;
+  border: 1px solid color-mix(in srgb, var(--fg) 9%, transparent) !important;
+  border-bottom-color: color-mix(in srgb, var(--fg) 4%, transparent) !important; }
+:root[data-skin="windows"] button:not(.primary):not(.on):not(.icon):not(.link) { background: color-mix(in srgb, var(--fg) 6%, transparent) !important; }
+:root[data-skin="windows"] button.primary, :root[data-skin="windows"] .chips button.on, :root[data-skin="windows"] .seg button.on { background: var(--acc) !important;
+  color: #000000 !important; font-weight: 600; }
+:root[data-skin="windows"][data-theme="light"] button.primary, :root[data-skin="windows"][data-theme="light"] .chips button.on, :root[data-skin="windows"][data-theme="light"] .seg button.on { color: #fff !important; }
+:root[data-skin="windows"] button.icon, :root[data-skin="windows"] button.link { border: none !important; background: none !important; }
+:root[data-skin="windows"] .seg { border-radius: 4px; padding: 2px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
+:root[data-skin="windows"] .chips button { border-radius: 4px !important; }
+:root[data-skin="windows"] input, :root[data-skin="windows"] select, :root[data-skin="windows"] .search { border-radius: 4px !important; border: 1px solid var(--line) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 45%, transparent) !important; }
+:root[data-skin="windows"] input:focus, :root[data-skin="windows"] select:focus { border-bottom: 2px solid var(--acc) !important; outline: none; }
+:root[data-skin="windows"] .switch i { background: transparent !important; border: 1px solid color-mix(in srgb, var(--fg) 60%, transparent) !important; }
+:root[data-skin="windows"] .switch i::after { width: 14px; height: 14px; top: 7px; left: 7px; background: color-mix(in srgb, var(--fg) 80%, transparent); }
+:root[data-skin="windows"] .switch input:checked + i { background: var(--acc) !important; border-color: var(--acc) !important; }
+:root[data-skin="windows"] .switch input:checked + i::after { background: #000000; }
+:root[data-skin="windows"] .tabs { background: color-mix(in srgb, var(--bg2) 92%, transparent) !important; border-top: 1px solid var(--line); }
+:root[data-skin="windows"] .tabs button { border: none !important; background: none !important; border-radius: 4px !important; font-weight: 400; }
+:root[data-skin="windows"] .tabs button.on { font-weight: 600; }
+:root[data-skin="windows"] .tabs button.on::after { width: 16px; height: 3px; border-radius: 3px; background: var(--acc); }
+:root[data-skin="windows"] header.top, :root[data-skin="windows"] .cat-bar { background: var(--bg) !important; box-shadow: none !important; }
+/* ---------- KDE / Breeze (mobil/TV) ---------- */
+:root[data-skin="kde"] .card, :root[data-skin="kde"] .tile { border-radius: 5px; border: 1px solid var(--line); box-shadow: none !important;
+  background: var(--card) !important; background-image: none !important; }
+:root[data-skin="kde"] .card:hover, :root[data-skin="kde"] .tile:hover { border-color: color-mix(in srgb, var(--acc) 70%, transparent); }
+:root[data-skin="kde"] h2 { text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 700; color: var(--fg); }
+:root[data-skin="kde"] h1 { font-weight: 400; }
+:root[data-skin="kde"] .tile .name { text-transform: none; letter-spacing: 0; }
+:root[data-skin="kde"] button { border-radius: 3px !important; background-image: linear-gradient(180deg, rgba(255,255,255,.04), rgba(0,0,0,.05)) !important;
+  border: 1px solid color-mix(in srgb, var(--fg) 22%, transparent) !important; box-shadow: 0 1px 1px rgba(0,0,0,.2) !important; }
+:root[data-skin="kde"] button:hover, :root[data-skin="kde"] button:focus-visible { border-color: var(--acc) !important; }
+:root[data-skin="kde"] button.on, :root[data-skin="kde"] .chips button.on, :root[data-skin="kde"] .seg button.on { background: color-mix(in srgb, var(--acc) 30%, transparent) !important;
+  border-color: var(--acc) !important; color: var(--fg) !important; }
+:root[data-skin="kde"] button.primary { background: var(--acc) !important; color: #fff !important; background-image: none !important; }
+:root[data-skin="kde"] button.icon, :root[data-skin="kde"] button.link { border: 1px solid transparent !important; background: none !important; box-shadow: none !important; }
+:root[data-skin="kde"] .seg, :root[data-skin="kde"] .chips button { border-radius: 3px !important; }
+:root[data-skin="kde"] .seg { background: none; padding: 0; gap: 0; }
+:root[data-skin="kde"] .seg button { border-radius: 0 !important; }
+:root[data-skin="kde"] .seg button:first-child { border-radius: 3px 0 0 3px !important; } :root[data-skin="kde"] .seg button:last-child { border-radius: 0 3px 3px 0 !important; }
+:root[data-skin="kde"] input, :root[data-skin="kde"] select, :root[data-skin="kde"] .search { border-radius: 3px !important; border: 1px solid color-mix(in srgb, var(--fg) 25%, transparent) !important;
+  background: var(--bg2) !important; }
+:root[data-skin="kde"] input:focus, :root[data-skin="kde"] select:focus { border-color: var(--acc) !important; outline: none; }
+:root[data-skin="kde"] .switch i { background: color-mix(in srgb, var(--fg) 18%, transparent) !important; }
+:root[data-skin="kde"] .switch i::after { border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent); }
+:root[data-skin="kde"] .switch input:checked + i { background: var(--acc) !important; }
+:root[data-skin="kde"] .tabs { background: var(--bg2) !important; border-top: 1px solid var(--line); }
+:root[data-skin="kde"] .tabs button { border-radius: 3px !important; background: none !important; box-shadow: none !important;
+  border: 1px solid transparent !important; }
+:root[data-skin="kde"] .tabs button.on { background: color-mix(in srgb, var(--acc) 25%, transparent) !important; border-color: var(--acc) !important; }
+:root[data-skin="kde"] .tabs button.on::after { display: none; }
+:root[data-skin="kde"] header.top, :root[data-skin="kde"] .cat-bar { background: var(--bg2) !important; box-shadow: inset 0 -1px var(--line) !important; }
+:root[data-skin="kde"].tv :focus-visible { border-radius: 3px; }
+:root[data-skin="windows"].tv :focus-visible { border-radius: 6px; }
+
 .design-pick { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 4px; }
 .design-pick button { flex: 1 1 calc(50% - 10px); }
 .design-pick button { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;

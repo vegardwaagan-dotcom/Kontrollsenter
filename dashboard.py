@@ -237,9 +237,30 @@ class Dash(Gtk.Widget):
         self._defaults.append((key, size))
         return it
 
+    groups = None          # ønsket standard-rekkefølge (nøkler eller prefikser) – beslektede ting ved siden av hverandre
+
+    def _grouped(self, keys):
+        if not self.groups:
+            return keys
+
+        def rank(k):
+            for i, g in enumerate(self.groups):
+                if k == g or (g.endswith("*") and k.startswith(g[:-1])):
+                    return i
+            return len(self.groups)
+        return sorted(keys, key=rank)          # stabil: ukjente beholder rekkefølgen sin, til slutt
+
     def finish(self):
         saved = _load().get(self.ckey(), {}).get("order") or []
-        keys = list(dict.fromkeys(k for k, _s in self._defaults))
+        legacy = list(dict.fromkeys(k for k, _s in self._defaults))
+        keys = self._grouped(legacy)
+        mine = [k for k in saved if k in self.items]
+        idx = [legacy.index(k) for k in mine if k in legacy]
+        drops = sum(1 for a, b in zip(idx, idx[1:]) if b < a)
+        # aldri flyttet på (bare nye fliser lagt til på slutten av en eldre versjon): ta i bruk den grupperte rekkefølgen
+        if mine and drops <= (1 if idx and idx[-1] != len(legacy) - 1 and mine[-1] in legacy and
+                              legacy.index(mine[-1]) < idx[-2 if len(idx) > 1 else -1] else 0):
+            saved = []
         self.order = [k for k in saved if k in self.items] + [k for k in keys if k not in saved]
         self._layout()
 
@@ -381,7 +402,7 @@ class Dash(Gtk.Widget):
             (it.add_css_class if on else it.remove_css_class)("ks-dash-edit")
 
     def reset(self):
-        self.order = [k for k, _s in self._defaults]
+        self.order = self._grouped(list(dict.fromkeys(k for k, _s in self._defaults)))
         for k, s in self._defaults:
             self.items[k].size = s
             b = self.items[k].size_btns.get(s)

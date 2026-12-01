@@ -1226,3 +1226,7 @@ button.hangup:disabled { background: var(--card2); color: var(--dim); box-shadow
 .ns-bar { flex: 1; min-width: 40px; height: 6px; border-radius: 3px; background: var(--card2); overflow: hidden; }
 .ns-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--c1), var(--c2, var(--gb))); }
 #c-nasstat { cursor: pointer; }
+/* PC-en-kortet: vindu (2) og strøm (3) hver på sin rad */
+.actions.a2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.actions.a3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.actions.a2 button, .actions.a3 button { width: 100%; min-width: 0; }

@@ -1212,7 +1212,7 @@ public class MainActivity extends Activity {
             return getSharedPreferences("ks", 0).getString("nasgate", "");
         }
 
-        /** Design: «klassisk», «ny», «3d» eller «lett» – felles for startskjermen og alle PC-ene. */
+        /** Design: «klassisk», «ny», «3d», «lett», «windows» eller «kde» – felles for startskjermen og alle PC-ene. */
         @JavascriptInterface
         public String getDesign() {
             return getSharedPreferences("ks", 0).getString("design", "");
@@ -1220,7 +1220,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setDesign(String name) {
-            if (!"klassisk".equals(name) && !"ny".equals(name) && !"3d".equals(name) && !"lett".equals(name)) return;
+            if (!java.util.Arrays.asList("klassisk", "ny", "3d", "lett", "windows", "kde").contains(name)) return;
             getSharedPreferences("ks", 0).edit().putString("design", name).apply();
         }
 

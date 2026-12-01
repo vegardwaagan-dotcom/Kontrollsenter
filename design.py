@@ -21,11 +21,13 @@ import sys
 IS_WIN = sys.platform == "win32"
 CFG = os.path.expanduser("~/.config/systemmonitor/design.json")
 
-MODES = ("klassisk", "ny", "3d", "lett")
+MODES = ("klassisk", "ny", "3d", "lett", "windows", "kde")
 # «3d» og «lett» bygger på det nye designet (menyen, fanene og ryddingen) og legger sin egen stil oppå:
 #   3d   – dybde overalt: kort og knapper som løfter seg ut av skjermen, 3D-animasjoner når sider og kort kommer inn
 #   lett – flatt og enkelt som LXQt: ingen animasjoner, skygger eller glass, og tegning uten skjermkortet (minst minne)
-SKINS = ("3d", "lett")
+#   windows – som Windows 11: rolig Mica-bakgrunn, Segoe, små hjørner, aksentstrek i menyen, faner med strek under
+#   kde     – som KDE Plasma (Breeze): flatt og kompakt, blå kant når musa er over, Noto Sans, tydelige rammer
+SKINS = ("3d", "lett", "windows", "kde")
 
 # ---------------------------------------------------------------------------------------------------------------
 # Designverdiene – den eneste kilden til hjørner, avstander, tekst og statusfarger i det nye designet
@@ -105,11 +107,11 @@ def mode():
 
 def is_new():
     """Bruker menyen/fanene fra det nye designet (Nytt, 3D og Lett)."""
-    return mode() in ("ny", "3d", "lett")
+    return mode() in ("ny",) + SKINS
 
 
 def skin():
-    """«3d», «lett» eller None."""
+    """«3d», «lett», «windows», «kde» eller None."""
     return mode() if mode() in SKINS else None
 
 
@@ -146,6 +148,9 @@ def set_mode(m):
             theme._save_look(glass=False)
             effects.set_transition("av")
             perf.set_save_all(True)
+        elif m in ("windows", "kde"):
+            theme._save_look(glass=False)
+            effects.set_transition("glid" if m == "windows" else "av")
         elif isinstance(d.get("prev"), dict):
             p = d.pop("prev")
             theme._save_look(glass=bool(p.get("glass", True)))
@@ -350,6 +355,217 @@ window.ks-lett switch { border-radius: 3px; } window.ks-lett switch > slider { b
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Windows og KDE: egne farger (mørk og lys) og eget formspråk – overstyrer fargetemaet
+# ---------------------------------------------------------------------------------------------------------------
+PALETTES = {
+    "windows": {
+        "dark": dict(win="#202020", side="#1c1c1c", view="#272727", card="#2b2b2b", card2="#323232", pop="#2c2c2c",
+                     fg="#ffffff", dim="#c5c5c5", line="#3a3a3a", acc="#60cdff", accfg="#000000", head="#202020",
+                     tint="#1d2330"),
+        "light": dict(win="#f3f3f3", side="#ebebeb", view="#f9f9f9", card="#fbfbfb", card2="#f0f0f0", pop="#f9f9f9",
+                      fg="#1b1b1b", dim="#5d5d5d", line="#e0e0e0", acc="#005fb8", accfg="#ffffff", head="#f3f3f3",
+                      tint="#e9eef7"),
+    },
+    "kde": {
+        "dark": dict(win="#202326", side="#1b1e20", view="#141618", card="#292c30", card2="#31363b", pop="#292c30",
+                     fg="#fcfcfc", dim="#a1a9b1", line="#3f4449", acc="#3daee9", accfg="#fcfcfc", head="#2a2e32",
+                     tint="#202326"),
+        "light": dict(win="#eff0f1", side="#e3e5e7", view="#ffffff", card="#fcfcfc", card2="#eceef0", pop="#ffffff",
+                      fg="#232629", dim="#707d8a", line="#c9ced3", acc="#3daee9", accfg="#ffffff", head="#dee0e2",
+                      tint="#eff0f1"),
+    },
+}
+FONTS = {"windows": '"Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Selawik", "Noto Sans", sans-serif',
+         "kde": '"Noto Sans", "Inter", "Segoe UI", sans-serif'}
+
+
+def _vars_gtk(p):
+    return f""":root {{
+  --window-bg-color: {p["win"]}; --window-fg-color: {p["fg"]};
+  --view-bg-color: {p["view"]}; --view-fg-color: {p["fg"]};
+  --headerbar-bg-color: {p["head"]}; --headerbar-fg-color: {p["fg"]};
+  --sidebar-bg-color: {p["side"]}; --sidebar-fg-color: {p["fg"]}; --secondary-sidebar-bg-color: {p["side"]};
+  --card-bg-color: {p["card"]}; --card-fg-color: {p["fg"]};
+  --popover-bg-color: {p["pop"]}; --popover-fg-color: {p["fg"]};
+  --dialog-bg-color: {p["pop"]}; --dialog-fg-color: {p["fg"]};
+  --accent-bg-color: {p["acc"]}; --accent-color: {p["acc"]}; --accent-fg-color: {p["accfg"]};
+  --border-color: {p["line"]};
+}}
+"""
+
+
+def _flat_common(X, p, icon_radius):
+    """Felles for Windows og KDE: ingen fargeoverganger fra temaet, flate vindusknapper, flis-ikoner i aksentfarge."""
+    return f"""
+{X} .tile-icon {{ background-image: none; background-color: alpha({p["acc"]}, 0.16); color: {p["acc"]};
+  border-radius: {icon_radius}px; box-shadow: none; }}
+{X} .tile-icon image {{ color: {p["acc"]}; }}
+{X} switch:checked, {X} scale highlight, {X} button:checked, {X} togglebutton:checked, {X} .linked > button:checked,
+{X} button:active, {X} button.suggested-action, {X} .ks-desk-btn.on {{ background-image: none; }}
+{X} button:checked:not(.flat):not(.ks-swatch):not(.circular) {{ background-color: {p["acc"]}; color: {p["accfg"]}; }}
+{X} windowcontrols button, {X} windowcontrols button:not(.flat):not(.circular):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle),
+{X} headerbar button:not(.suggested-action):not(.flat):not(.circular):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle) {{
+  background: none; border: 1px solid transparent; box-shadow: none; border-radius: {icon_radius}px; min-height: 28px; min-width: 34px; }}
+{X} headerbar button:hover {{ background-color: alpha({p["fg"]}, 0.08); }}
+{X} windowcontrols button:hover {{ background-color: alpha({p["fg"]}, 0.08); }}
+{X} windowcontrols button.close:hover {{ background-color: #c42b1c; color: white; }}
+{X} .ks-brand-logo image {{ color: {p["accfg"]}; }}
+"""
+
+
+def gtk_css_windows(dark=True):
+    """Windows 11: Mica-bakgrunn, Segoe, 4/8 px hjørner, aksentstrek ved valgt menyrad, faner med strek under."""
+    p = PALETTES["windows"]["dark" if dark else "light"]
+    W = "window.ks-windows"
+    return _vars_gtk(p) + f"""
+/* ---------- Windows ---------- */
+{W}, {W}.sysmon, {W}.background {{ background-color: {p["win"]}; color: {p["fg"]}; font-family: {FONTS["windows"]}; }}
+{W} .ks-content {{ background-color: {p["win"]};
+  background-image: linear-gradient(160deg, alpha({p["tint"]}, 0.9), alpha({p["win"]}, 0) 55%),
+                    radial-gradient(ellipse 80% 60% at 100% 0%, alpha({p["acc"]}, 0.06), transparent); }}
+{W} .ks-side {{ background-color: {p["side"]}; background-image: none; border-right: 1px solid {p["line"]}; }}
+{W} .ks-brand-logo {{ background-image: none; background-color: {p["acc"]}; color: {p["accfg"]}; border-radius: 4px;
+  box-shadow: none; }}
+{W} .dim-label, {W} .ks-sub, {W} .ks-hello-sub {{ color: {p["dim"]}; }}
+{W} .title-1, {W} .ks-hello {{ font-weight: 600; letter-spacing: 0; font-size: 1.75em; }}
+{W} .title-2, {W} .title-3, {W} .title-4, {W} .heading {{ font-weight: 600; letter-spacing: 0; }}
+/* kort: flate flater med tynn kant (Windows «card») */
+{W} .card, {W} list.boxed-list, {W} .ks-tile, {W} .tile {{ background-color: {p["card"]}; background-image: none;
+  border: 1px solid {p["line"]}; border-radius: 8px; box-shadow: 0 2px 4px alpha(black, {"0.14" if dark else "0.04"}); }}
+{W} .card:hover, {W} .ks-tile:hover, {W} .tile:hover {{ background-color: {p["card2"]}; }}
+{W} list.boxed-list > row {{ border-radius: 0; }}
+/* knapper: 4 px hjørner, mørkere kant nederst */
+{W} button:not(.flat):not(.circular):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle),
+{W} dropdown > button, {W} menubutton > button:not(.flat) {{
+  background-image: none; background-color: {"alpha(white, 0.06)" if dark else "alpha(white, 0.75)"}; color: {p["fg"]};
+  border: 1px solid {"alpha(white, 0.09)" if dark else "alpha(black, 0.07)"};
+  border-bottom-color: {"alpha(white, 0.05)" if dark else "alpha(black, 0.18)"};
+  border-radius: 4px; box-shadow: none; min-height: 30px; font-weight: 400; }}
+{W} button:not(.flat):not(.circular):not(.ks-swatch):hover {{ background-color: {"alpha(white, 0.09)" if dark else "alpha(white, 0.5)"}; }}
+{W} button:not(.flat):not(.circular):not(.ks-swatch):active {{ background-color: alpha({p["fg"]}, 0.04); color: alpha({p["fg"]}, 0.8); }}
+{W} button.suggested-action:not(.flat), {W} button.toggle:checked:not(.flat):not(.ks-swatch) {{
+  background-color: {p["acc"]}; color: {p["accfg"]}; border-color: alpha(black, 0.08);
+  border-bottom-color: alpha(black, 0.25); }}
+{W} button.suggested-action:not(.flat):hover {{ background-color: alpha({p["acc"]}, 0.9); }}
+{W} button.destructive-action:not(.flat) {{ background-color: #c42b1c; color: white; }}
+{W} button.flat {{ border-radius: 4px; }}
+{W} button.flat:hover {{ background-color: alpha({p["fg"]}, 0.06); }}
+/* sidemenyen: rolig rad, kort blå strek til venstre på den valgte */
+{W} .navigation-sidebar > row {{ border-radius: 4px; min-height: 36px; margin: 2px 4px; }}
+{W} .navigation-sidebar > row:hover {{ background-color: alpha({p["fg"]}, 0.06); }}
+{W} .navigation-sidebar > row:selected {{ background-color: alpha({p["fg"]}, {"0.08" if dark else "0.06"}); color: {p["fg"]};
+  background-image: linear-gradient({p["acc"]}, {p["acc"]}); background-size: 3px 16px;
+  background-position: 0 50%; background-repeat: no-repeat; box-shadow: none; }}
+{W} .navigation-sidebar > row:selected image, {W} .navigation-sidebar > row:selected label {{ color: {p["fg"]}; }}
+/* faner øverst: tekst med aksentstrek under den valgte (Windows «pivot») */
+{W} .ks-ntabs > button.toggle:not(.pill):not(.circular):not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle), {W} stackswitcher > button.toggle:not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle) {{
+  background: none; border: none; box-shadow: none; border-radius: 4px; color: {p["dim"]}; font-weight: 400; }}
+{W} .ks-ntabs > button.toggle:checked:not(.pill):not(.circular):not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle), {W} stackswitcher > button.toggle:checked:not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle) {{ background: none; color: {p["fg"]};
+  font-weight: 600; box-shadow: inset 0 -3px 0 {p["acc"]}; }}
+{W} .ks-ntabs > button.toggle:hover:not(.pill):not(.circular):not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle), {W} stackswitcher > button.toggle:hover:not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle) {{ background-color: alpha({p["fg"]}, 0.05); }}
+/* brytere som i Windows: ramme når av, fylt med aksent når på */
+{W} switch {{ background-color: transparent; border: 1px solid alpha({p["fg"]}, 0.6); border-radius: 99px;
+  min-height: 18px; min-width: 38px; }}
+{W} switch > slider {{ background-color: alpha({p["fg"]}, 0.8); min-width: 12px; min-height: 12px; margin: 3px;
+  border-radius: 99px; box-shadow: none; }}
+{W} switch:checked {{ background-color: {p["acc"]}; background-image: none; border-color: {p["acc"]}; }}
+{W} switch:checked > slider {{ background-color: {p["accfg"]}; }}
+/* tekstfelt: blå strek nederst når du skriver */
+{W} entry, {W} spinbutton, {W} searchentry {{ border-radius: 4px; background-color: {"alpha(white, 0.06)" if dark else "alpha(white, 0.8)"};
+  border: 1px solid alpha({p["fg"]}, 0.08); border-bottom: 1px solid alpha({p["fg"]}, 0.45); box-shadow: none; }}
+{W} entry:focus-within, {W} spinbutton:focus-within {{ border-bottom: 2px solid {p["acc"]}; outline: none; }}
+{W} checkbutton > check {{ border-radius: 4px; }}
+{W} checkbutton > check:checked {{ background-color: {p["acc"]}; color: {p["accfg"]}; }}
+{W} levelbar > trough > block.filled, {W} progressbar > trough > progress, {W} scale > trough > highlight {{
+  background-color: {p["acc"]}; background-image: none; }}
+{W} scale > trough > slider {{ background-color: {p["acc"]}; border: 4px solid {p["card"]};
+  box-shadow: 0 0 0 1px alpha({p["fg"]}, 0.15); min-width: 20px; min-height: 20px; }}
+{W} popover > contents, {W} dialog > .dialog-contents, {W} .ks-dialog {{ background-color: {p["pop"]};
+  border: 1px solid {p["line"]}; border-radius: 8px; box-shadow: 0 8px 32px alpha(black, 0.35); }}
+{W} headerbar {{ background-color: transparent; box-shadow: none; min-height: 40px; }}
+{W} scrollbar slider {{ min-width: 3px; min-height: 3px; border-radius: 99px; background-color: alpha({p["fg"]}, 0.35); }}
+{W} scrollbar:hover slider {{ min-width: 6px; min-height: 6px; }}
+{W} .ks-pagehelp {{ color: {p["dim"]}; }}
+""" + _flat_common(W, p, 4)
+
+
+def gtk_css_kde(dark=True):
+    """KDE Plasma (Breeze): flatt, kompakt, 3–5 px hjørner, blå kant når musa er over, rammer rundt alt."""
+    p = PALETTES["kde"]["dark" if dark else "light"]
+    K = "window.ks-kde"
+    return _vars_gtk(p) + f"""
+/* ---------- KDE (Breeze) ---------- */
+{K}, {K}.sysmon, {K}.background {{ background-color: {p["win"]}; color: {p["fg"]}; font-family: {FONTS["kde"]}; }}
+{K} * {{ transition-duration: 120ms; }}
+{K} .ks-content {{ background-color: {p["win"]}; background-image: none; }}
+{K} .ks-side {{ background-color: {p["view"]}; background-image: none; border-right: 1px solid {p["line"]}; }}
+{K} .ks-brand-logo {{ background-image: none; background-color: {p["acc"]}; color: white; border-radius: 3px; box-shadow: none; }}
+{K} .dim-label, {K} .ks-sub, {K} .ks-hello-sub {{ color: {p["dim"]}; }}
+{K} .title-1, {K} .ks-hello {{ font-weight: 400; font-size: 1.6em; letter-spacing: 0; }}
+{K} .title-2, {K} .title-3, {K} .title-4, {K} .heading {{ font-weight: 700; letter-spacing: 0; }}
+/* rammer: flate, 5 px hjørner, tydelig kant (Breeze «frame») */
+{K} .card, {K} list.boxed-list, {K} .ks-tile, {K} .tile {{ background-color: {p["card"] if dark else p["view"]};
+  background-image: none; border: 1px solid {p["line"]}; border-radius: 5px; box-shadow: none; }}
+{K} .card:hover, {K} .ks-tile:hover, {K} .tile:hover {{ border-color: alpha({p["acc"]}, 0.7); }}
+{K} list.boxed-list > row {{ border-radius: 0; }}
+{K} list.boxed-list > row:hover {{ background-color: alpha({p["acc"]}, 0.12); }}
+/* knapper: 3 px hjørner, svak toning, blå kant ved hover og fokus */
+{K} button:not(.flat):not(.circular):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle),
+{K} dropdown > button, {K} menubutton > button:not(.flat) {{
+  background-color: {p["card2"] if dark else "#fcfcfc"};
+  background-image: linear-gradient(180deg, alpha(white, {"0.03" if dark else "0.6"}), alpha(black, {"0.04" if dark else "0.03"}));
+  color: {p["fg"]}; border: 1px solid alpha({p["fg"]}, {"0.22" if dark else "0.25"}); border-radius: 3px;
+  box-shadow: 0 1px 1px alpha(black, {"0.25" if dark else "0.08"}); min-height: 28px; font-weight: 400; }}
+{K} button:not(.flat):not(.circular):not(.ks-swatch):hover, {K} dropdown > button:hover {{ border-color: {p["acc"]}; }}
+{K} button:not(.flat):not(.circular):not(.ks-swatch):active, {K} button.toggle:checked:not(.flat):not(.ks-swatch) {{
+  background-image: none; background-color: alpha({p["acc"]}, 0.30); border-color: {p["acc"]}; }}
+{K} button.suggested-action:not(.flat) {{ background-image: none; background-color: {p["acc"]}; color: white;
+  border-color: alpha(black, 0.2); }}
+{K} button.suggested-action:not(.flat):hover {{ background-color: alpha({p["acc"]}, 0.85); }}
+{K} button.destructive-action:not(.flat) {{ background-image: none; background-color: #da4453; color: white; }}
+{K} button.flat {{ border-radius: 3px; border: 1px solid transparent; }}
+{K} button.flat:hover {{ background-color: alpha({p["acc"]}, 0.14); border-color: alpha({p["acc"]}, 0.55); }}
+{K} button:focus-visible, {K} entry:focus-within {{ outline: 1px solid {p["acc"]}; outline-offset: -1px; }}
+/* sidemenyen som i Systeminnstillinger: blå markering med kant */
+{K} .navigation-sidebar > row {{ border-radius: 3px; min-height: 32px; margin: 1px 4px; border: 1px solid transparent; }}
+{K} .navigation-sidebar > row:hover {{ background-color: alpha({p["acc"]}, 0.14); border-color: alpha({p["acc"]}, 0.45); }}
+{K} .navigation-sidebar > row:selected {{ background-color: alpha({p["acc"]}, 0.30); border-color: {p["acc"]};
+  background-image: none; box-shadow: none; color: {p["fg"]}; }}
+{K} .navigation-sidebar > row:selected image {{ color: {p["fg"]}; }}
+/* faner: blå linje under den valgte */
+{K} .ks-ntabs > button.toggle:not(.pill):not(.circular):not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle), {K} stackswitcher > button.toggle:not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle) {{
+  background: none; border: none; border-radius: 0; box-shadow: none; color: {p["dim"]}; }}
+{K} .ks-ntabs > button.toggle:checked:not(.pill):not(.circular):not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle), {K} stackswitcher > button.toggle:checked:not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle) {{ background: none; color: {p["fg"]};
+  box-shadow: inset 0 -2px 0 {p["acc"]}; }}
+{K} .ks-ntabs > button.toggle:hover:not(.pill):not(.circular):not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle), {K} stackswitcher > button.toggle:hover:not(.flat):not(.ks-swatch):not(.ks-hangup):not(.ks-callgreen):not(.ks-hangup-idle) {{ background-color: alpha({p["acc"]}, 0.12); }}
+/* brytere (Plasma 6) */
+{K} switch {{ background-color: alpha({p["fg"]}, 0.18); border: 1px solid alpha({p["fg"]}, 0.25); border-radius: 99px;
+  min-height: 16px; min-width: 34px; }}
+{K} switch > slider {{ background-color: {p["view"] if dark else "#ffffff"}; border: 1px solid alpha({p["fg"]}, 0.35);
+  border-radius: 99px; min-width: 14px; min-height: 14px; box-shadow: 0 1px 2px alpha(black, 0.3); }}
+{K} switch:checked {{ background-color: {p["acc"]}; background-image: none; border-color: {p["acc"]}; }}
+{K} switch:hover > slider {{ border-color: {p["acc"]}; }}
+{K} entry, {K} spinbutton, {K} searchentry {{ border-radius: 3px; background-color: {p["view"]};
+  border: 1px solid alpha({p["fg"]}, 0.25); box-shadow: none; }}
+{K} checkbutton > check {{ border-radius: 3px; border: 1px solid alpha({p["fg"]}, 0.35); }}
+{K} checkbutton > check:checked {{ background-color: {p["acc"]}; border-color: {p["acc"]}; color: white; }}
+{K} levelbar > trough > block.filled, {K} progressbar > trough > progress, {K} scale > trough > highlight {{
+  background-color: {p["acc"]}; background-image: none; }}
+{K} levelbar > trough, {K} progressbar > trough {{ border-radius: 3px; }}
+{K} scale > trough > slider {{ background-color: {p["view"] if dark else "#ffffff"}; border: 1px solid {p["acc"]};
+  box-shadow: none; }}
+{K} popover > contents, {K} dialog > .dialog-contents {{ background-color: {p["pop"]}; border: 1px solid {p["line"]};
+  border-radius: 5px; box-shadow: 0 6px 18px alpha(black, 0.35); }}
+{K} headerbar {{ background-color: {p["head"]}; background-image: none; box-shadow: inset 0 -1px {p["line"]};
+  min-height: 38px; }}
+{K} .ks-content headerbar {{ background-color: {p["head"]}; }}
+{K} scrollbar slider {{ min-width: 4px; min-height: 4px; border-radius: 99px; background-color: alpha({p["fg"]}, 0.35); }}
+{K} scrollbar slider:hover {{ background-color: {p["acc"]}; }}
+{K} .ks-pagehelp {{ color: {p["dim"]}; }}
+""" + _flat_common(K, p, 3)
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Stilark – mobilappen (remote_web og startskjermen i APK-en)
 # ---------------------------------------------------------------------------------------------------------------
 def web_css():
@@ -435,6 +651,7 @@ def web_css():
 :root[data-skin="lett"] .tabs {{ background: var(--bg2) !important; border-radius: 0 !important; box-shadow: none !important;
   margin: 0 !important; }}
 :root[data-skin="lett"] canvas.live-bg, :root[data-skin="lett"] .spark {{ display: none; }}
+{_web_platform()}
 .design-pick {{ display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 4px; }}
 .design-pick button {{ flex: 1 1 calc(50% - 10px); }}
 .design-pick button {{ flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
@@ -442,6 +659,94 @@ def web_css():
 .design-pick button.on {{ box-shadow: inset 0 0 0 2px var(--acc, #5b8cff); }}
 .design-pick small {{ color: var(--dim); font-weight: 400; }}
 """
+
+
+def _web_vars(p):
+    return (f"--bg: {p['win']} !important; --bg2: {p['side']} !important; --card: {p['card']} !important; "
+            f"--card2: {p['card2']} !important; --fg: {p['fg']} !important; --dim: {p['dim']} !important; "
+            f"--line: {p['line']} !important; --acc: {p['acc']} !important; --acc2: {p['acc']} !important; "
+            f"--ga: {p['acc']} !important; --gb: {p['acc']} !important; --c1: {p['acc']} !important; "
+            f"--grad: {p['acc']} !important;")
+
+
+def _web_platform():
+    """Windows og KDE i mobilappen og på TV-en: samme farger og formspråk som på PC-en (mørk/lys følger temaet)."""
+    out = []
+    for sk in ("windows", "kde"):
+        d, l = PALETTES[sk]["dark"], PALETTES[sk]["light"]
+        R = f':root[data-skin="{sk}"]'
+        out.append(f"{R} {{ {_web_vars(d)} --r: {8 if sk == 'windows' else 5}px; --shadow: none; color-scheme: dark; }}")
+        out.append(f'{R}[data-theme="light"], {R}[data-theme="papir"] {{ {_web_vars(l)} color-scheme: light; }}')
+        out.append(f"@media (prefers-color-scheme: light) {{ {R}:not([data-theme]) {{ {_web_vars(l)} color-scheme: light; }} }}")
+        out.append(f"{R} body {{ font-family: {FONTS[sk]}; background: var(--bg) !important; }}")
+        out.append(f"{R} body::before, {R} body::after, {R} canvas.live-bg {{ display: none !important; }}")
+        out.append(f"{R} * {{ backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }}")
+    W, K = ':root[data-skin="windows"]', ':root[data-skin="kde"]'
+    out.append(f"""
+/* ---------- Windows (mobil/TV) ---------- */
+{W} body {{ background-image: linear-gradient(160deg, color-mix(in srgb, var(--acc) 7%, var(--bg)), var(--bg) 55%) !important;
+  background-attachment: fixed !important; }}
+{W} .card, {W} .tile {{ border-radius: 8px; border: 1px solid var(--line); box-shadow: 0 2px 4px rgba(0,0,0,.12);
+  background: var(--card) !important; background-image: none !important; }}
+{W} h2 {{ text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 600; color: var(--fg); }}
+{W} h1 {{ font-weight: 600; }}
+{W} .tile .name {{ text-transform: none; letter-spacing: 0; font-weight: 400; }}
+{W} button {{ border-radius: 4px !important; box-shadow: none !important; background-image: none !important;
+  border: 1px solid color-mix(in srgb, var(--fg) 9%, transparent) !important;
+  border-bottom-color: color-mix(in srgb, var(--fg) 4%, transparent) !important; }}
+{W} button:not(.primary):not(.on):not(.icon):not(.link) {{ background: color-mix(in srgb, var(--fg) 6%, transparent) !important; }}
+{W} button.primary, {W} .chips button.on, {W} .seg button.on {{ background: var(--acc) !important;
+  color: {PALETTES["windows"]["dark"]["accfg"]} !important; font-weight: 600; }}
+{W}[data-theme="light"] button.primary, {W}[data-theme="light"] .chips button.on, {W}[data-theme="light"] .seg button.on {{ color: #fff !important; }}
+{W} button.icon, {W} button.link {{ border: none !important; background: none !important; }}
+{W} .seg {{ border-radius: 4px; padding: 2px; background: color-mix(in srgb, var(--fg) 5%, transparent); }}
+{W} .chips button {{ border-radius: 4px !important; }}
+{W} input, {W} select, {W} .search {{ border-radius: 4px !important; border: 1px solid var(--line) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 45%, transparent) !important; }}
+{W} input:focus, {W} select:focus {{ border-bottom: 2px solid var(--acc) !important; outline: none; }}
+{W} .switch i {{ background: transparent !important; border: 1px solid color-mix(in srgb, var(--fg) 60%, transparent) !important; }}
+{W} .switch i::after {{ width: 14px; height: 14px; top: 7px; left: 7px; background: color-mix(in srgb, var(--fg) 80%, transparent); }}
+{W} .switch input:checked + i {{ background: var(--acc) !important; border-color: var(--acc) !important; }}
+{W} .switch input:checked + i::after {{ background: {PALETTES["windows"]["dark"]["accfg"]}; }}
+{W} .tabs {{ background: color-mix(in srgb, var(--bg2) 92%, transparent) !important; border-top: 1px solid var(--line); }}
+{W} .tabs button {{ border: none !important; background: none !important; border-radius: 4px !important; font-weight: 400; }}
+{W} .tabs button.on {{ font-weight: 600; }}
+{W} .tabs button.on::after {{ width: 16px; height: 3px; border-radius: 3px; background: var(--acc); }}
+{W} header.top, {W} .cat-bar {{ background: var(--bg) !important; box-shadow: none !important; }}
+/* ---------- KDE / Breeze (mobil/TV) ---------- */
+{K} .card, {K} .tile {{ border-radius: 5px; border: 1px solid var(--line); box-shadow: none !important;
+  background: var(--card) !important; background-image: none !important; }}
+{K} .card:hover, {K} .tile:hover {{ border-color: color-mix(in srgb, var(--acc) 70%, transparent); }}
+{K} h2 {{ text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 700; color: var(--fg); }}
+{K} h1 {{ font-weight: 400; }}
+{K} .tile .name {{ text-transform: none; letter-spacing: 0; }}
+{K} button {{ border-radius: 3px !important; background-image: linear-gradient(180deg, rgba(255,255,255,.04), rgba(0,0,0,.05)) !important;
+  border: 1px solid color-mix(in srgb, var(--fg) 22%, transparent) !important; box-shadow: 0 1px 1px rgba(0,0,0,.2) !important; }}
+{K} button:hover, {K} button:focus-visible {{ border-color: var(--acc) !important; }}
+{K} button.on, {K} .chips button.on, {K} .seg button.on {{ background: color-mix(in srgb, var(--acc) 30%, transparent) !important;
+  border-color: var(--acc) !important; color: var(--fg) !important; }}
+{K} button.primary {{ background: var(--acc) !important; color: #fff !important; background-image: none !important; }}
+{K} button.icon, {K} button.link {{ border: 1px solid transparent !important; background: none !important; box-shadow: none !important; }}
+{K} .seg, {K} .chips button {{ border-radius: 3px !important; }}
+{K} .seg {{ background: none; padding: 0; gap: 0; }}
+{K} .seg button {{ border-radius: 0 !important; }}
+{K} .seg button:first-child {{ border-radius: 3px 0 0 3px !important; }} {K} .seg button:last-child {{ border-radius: 0 3px 3px 0 !important; }}
+{K} input, {K} select, {K} .search {{ border-radius: 3px !important; border: 1px solid color-mix(in srgb, var(--fg) 25%, transparent) !important;
+  background: var(--bg2) !important; }}
+{K} input:focus, {K} select:focus {{ border-color: var(--acc) !important; outline: none; }}
+{K} .switch i {{ background: color-mix(in srgb, var(--fg) 18%, transparent) !important; }}
+{K} .switch i::after {{ border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent); }}
+{K} .switch input:checked + i {{ background: var(--acc) !important; }}
+{K} .tabs {{ background: var(--bg2) !important; border-top: 1px solid var(--line); }}
+{K} .tabs button {{ border-radius: 3px !important; background: none !important; box-shadow: none !important;
+  border: 1px solid transparent !important; }}
+{K} .tabs button.on {{ background: color-mix(in srgb, var(--acc) 25%, transparent) !important; border-color: var(--acc) !important; }}
+{K} .tabs button.on::after {{ display: none; }}
+{K} header.top, {K} .cat-bar {{ background: var(--bg2) !important; box-shadow: inset 0 -1px var(--line) !important; }}
+{K}.tv :focus-visible {{ border-radius: 3px; }}
+{W}.tv :focus-visible {{ border-radius: 6px; }}
+""")
+    return "\n".join(out)
 
 
 def write_web():
@@ -483,11 +788,28 @@ def apply(window):
         theme.add_css(gtk_css_3d(), Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 9)
     elif skin() == "lett":
         theme.add_css(gtk_css_lett(), Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 9)
-    if IS_WIN:
+    elif skin() in ("windows", "kde"):
+        _platform_skin(Gtk)
+    if IS_WIN or skin() in ("windows", "kde"):
         try:      # vindusknappene til høyre, som i andre Windows-programmer
             Gtk.Settings.get_default().set_property("gtk-decoration-layout", "icon:minimize,maximize,close")
         except Exception:  # noqa: BLE001
             pass
+
+
+def _platform_skin(Gtk):
+    """Windows/KDE: eget stilark over fargetemaet, som byttes når PC-en går mellom mørk og lys modus."""
+    from gi.repository import Adw, Gdk
+    prov = Gtk.CssProvider()
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 9)
+    sm = Adw.StyleManager.get_default()
+
+    def load(*_):
+        css = (gtk_css_windows if skin() == "windows" else gtk_css_kde)(sm.get_dark())
+        prov.load_from_string(css) if hasattr(prov, "load_from_string") else prov.load_from_data(css.encode(), -1)
+    load()
+    sm.connect("notify::dark", load)
+    _APPLIED.append(prov)
 
 
 def _gtk():

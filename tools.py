@@ -1594,9 +1594,9 @@ class _Cards:
     def _design_card(self):
         """Bryteren mellom Klassisk og det nye designet (gjelder PC-en; mobilappen har sin egen under Utseende)."""
         import design
-        c, i = card("Design", "Velg hvordan hele Kontrollsenter ser ut – PC-en, Windows og mobilappen. Nytt, 3D og "
-                              "Lett har 7 områder i menyen og faner øverst. Programmet starter på nytt.")
-        row = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4, min_children_per_line=2,
+        c, i = card("Design", "Velg hvordan hele Kontrollsenter ser ut – PC-en, Windows og mobilappen. Alle unntatt "
+                              "Klassisk har 7 områder i menyen og faner øverst. Programmet starter på nytt.")
+        row = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=3, min_children_per_line=2,
                           homogeneous=True, column_spacing=10, row_spacing=10)
         cur = design.saved_mode()
         first = None
@@ -1604,7 +1604,11 @@ class _Cards:
                                  ("ny", "Nytt design", "7 områder, faner øverst, søk i menyen og ryddigere kort"),
                                  ("3d", "3D", "Dybde overalt: kort og knapper som løfter seg ut av skjermen, "
                                               "3D-animasjoner"),
-                                 ("lett", "Lett", "Flatt og enkelt som LXQt – minst mulig minne og prosessor")):
+                                 ("lett", "Lett", "Flatt og enkelt som LXQt – minst mulig minne og prosessor"),
+                                 ("windows", "Windows", "Som Windows 11: rolig Mica-bakgrunn, Segoe, blå aksent og "
+                                                        "Windows-brytere"),
+                                 ("kde", "KDE", "Som KDE Plasma (Breeze): flatt og kompakt, blå kant når musa er "
+                                                "over")):
             b = Gtk.ToggleButton(active=(key == cur))
             b.add_css_class("ks-swatch")
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)

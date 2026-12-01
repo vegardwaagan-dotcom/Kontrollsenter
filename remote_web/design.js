@@ -9,9 +9,9 @@
     try { return (KSB && KSB.getDesign && KSB.getDesign()) || localStorage.getItem("ks_design") || "klassisk"; }
     catch (e) { return "klassisk"; }
   }
-  const NEWS = ["ny", "3d", "lett"];                       // 3D og Lett bygger på det nye designet
+  const NEWS = ["ny", "3d", "lett", "windows", "kde"];    // 3D, Lett, Windows og KDE bygger på det nye designet
   const isNew = () => NEWS.includes(cur());
-  const skin = () => (cur() === "3d" || cur() === "lett") ? cur() : "";
+  const skin = () => (["3d", "lett", "windows", "kde"].includes(cur()) ? cur() : "");
 
   // Første gang det nye designet velges: levende bakgrunn og Aero av (rolig utseende) – tilbake ved Klassisk.
   function calm(toNew) {
@@ -58,7 +58,8 @@
     if (!box) return;
     const c = cur();
     box.innerHTML = [["klassisk", "Klassisk", "Slik som før"], ["ny", "Nytt design", "Ryddigere og roligere"],
-      ["3d", "3D", "Knapper og kort som popper ut"], ["lett", "Lett", "Flatt og enkelt – minst minne"]]
+      ["3d", "3D", "Knapper og kort som popper ut"], ["lett", "Lett", "Flatt og enkelt – minst minne"],
+      ["windows", "Windows", "Som Windows 11 – rolig og rent"], ["kde", "KDE", "Som KDE Plasma (Breeze)"]]
       .map(([k, n, d]) => `<button type="button" data-d="${k}" class="${k === c ? "on" : ""}"><b>${n}</b><small>${d}</small></button>`)
       .join("");
     box.querySelectorAll("button").forEach((b) => (b.onclick = () => set(b.dataset.d)));

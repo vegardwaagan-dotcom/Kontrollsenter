@@ -93,34 +93,35 @@ class NasPage(TabbedPage):
     def __init__(self):
         super().__init__("nas")
         self.share, self.path = N.default_share(), ""
+        # fanene i grupper: filer og media · kopier · drift av NAS-en · tilgang utenfra
+        import nasctl_ui
+        import nasfunk_ui
+        import nasstat_ui
+        import nastorrent_ui
         self.tab("filer", "Filer")
         self._browser()
-        self.tab("styring", "Styring (Debian 12) Beta")
-        import nasctl_ui
-        self.ctl_panel = nasctl_ui.NasCtlPanel()
-        self.box.append(self.ctl_panel)
-        self.tab("maling", "Målinger")
-        import nasstat_ui
-        self.box.append(nasstat_ui.StatsPanel())
-        self.tab("torrent", "Torrent")
-        import nastorrent_ui
-        self.torrent_panel = nastorrent_ui.TorrentPanel()
-        self.torrent_panel.open_nas = self.open_at
-        self.box.append(self.torrent_panel)
-        import nasfunk_ui
-        self.tab("funksjoner", "Funksjoner")
-        self.funk_panel = nasfunk_ui.FunkPanel()
-        self.funk_panel.open_nas = self.open_at
-        self.box.append(self.funk_panel)
         self.tab("film", "Film og serier")
         self.media_panel = nasfunk_ui.MediaPanel()
         self.box.append(self.media_panel)
-        self.tab("sky", "Skylagring")
-        self.box.append(nasfunk_ui.SkyPanel())
+        self.tab("torrent", "Torrent")
+        self.torrent_panel = nastorrent_ui.TorrentPanel()
+        self.torrent_panel.open_nas = self.open_at
+        self.box.append(self.torrent_panel)
         self.tab("kopi", "Sikkerhetskopi")
         self.backup_panel = nasfunk_ui.BackupPanel()
         self.backup_panel.open_nas = self.open_at
         self.box.append(self.backup_panel)
+        self.tab("sky", "Skylagring")
+        self.box.append(nasfunk_ui.SkyPanel())
+        self.tab("funksjoner", "Funksjoner")
+        self.funk_panel = nasfunk_ui.FunkPanel()
+        self.funk_panel.open_nas = self.open_at
+        self.box.append(self.funk_panel)
+        self.tab("maling", "Målinger")
+        self.box.append(nasstat_ui.StatsPanel())
+        self.tab("styring", "Styring (Debian 12) Beta")
+        self.ctl_panel = nasctl_ui.NasCtlPanel()
+        self.box.append(self.ctl_panel)
         self.tab("utenfor", "Utenfor hjemmet")
         self._nas_ts_card()
         self._remote_card()

@@ -56,6 +56,7 @@ class GamesPlus(Gtk.Box):
     def __init__(self, win_getter):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.win_getter = win_getter
+        self._target = None                      # spillet knappene gjelder (settes når lista er hentet)
         self.msg = _dim("")
         # 10 – spillkveld
         self.append(_h("🎮 Spillkveld – hvem spiller nå"))

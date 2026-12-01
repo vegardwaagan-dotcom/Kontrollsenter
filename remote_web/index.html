@@ -261,9 +261,12 @@
   <section id="system" class="page" hidden>
     <div class="grid">
       <div class="card"><h2>PC-en</h2>
-        <div class="actions">
+        <div class="actions a2">
           <button data-sys="show" class="soft">Vis vinduet</button>
           <button data-sys="lock" class="soft">Lås skjermen</button>
+        </div>
+        <div class="label">Strøm</div>
+        <div class="actions a3">
           <button data-sys="sleep" class="soft" data-confirm="Sette PC-en i hvilemodus?">Hvilemodus</button>
           <button data-sys="restart" class="warn" data-confirm="Starte PC-en på nytt nå?">Start på nytt</button>
           <button data-sys="shutdown" class="danger" data-confirm="Slå av PC-en nå?">Slå av</button>
@@ -272,7 +275,8 @@
           <label class="switch"><input type="checkbox" id="al-on"><i></i></label></div>
         <div class="label">Slå av senere</div><div id="timer-state" class="dim small">Ingen planlagt avslåing</div>
         <div class="chips"><button data-timer="30">30 min</button><button data-timer="60">1 time</button>
-          <button data-timer="120">2 timer</button><button data-timer="idle">Etter nedlasting</button><button data-timer="off">Avbryt</button></div></div>
+          <button data-timer="120">2 timer</button><button data-timer="idle">Etter nedlasting</button></div>
+        <button data-timer="off" class="link small">Avbryt planlagt avslåing</button></div>
       <div class="card"><h2>Utseende</h2>
         <div class="label">Design</div><div class="design-pick" id="ks-design"></div>
         <div class="label">Tema</div><div class="themes" id="ks-themes"></div>

@@ -492,12 +492,19 @@ class MonitorWindow(Adw.ApplicationWindow):
                              column_spacing=8, row_spacing=6, homogeneous=False, halign=Gtk.Align.END,
                              valign=Gtk.Align.CENTER)
         hero.append(hero_r)
+        # tre grupper som alltid holder sammen: status · grafenes tidsrom · oppsett av oversikten
+        g_status = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
+        self._g_graph = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
+        g_layout = Gtk.Box(valign=Gtk.Align.CENTER)
+        g_layout.add_css_class("linked")
+        for g in (g_status, self._g_graph, g_layout):
+            hero_r.append(g)
         self.hello_chip = Gtk.Label(valign=Gtk.Align.CENTER)
         self.hello_chip.add_css_class("ks-chip")
-        hero_r.append(self.hello_chip)
+        g_status.append(self.hello_chip)
         try:
             import assistant_ui
-            hero_r.append(assistant_ui.quick_button(self))
+            g_status.append(assistant_ui.quick_button(self))
         except Exception:  # noqa: BLE001
             applog.log.exception("assistent-knapp")
         import dashboard as _db
@@ -509,12 +516,11 @@ class MonitorWindow(Adw.ApplicationWindow):
         cur_p = _db._load().get("_preset:oversikt", "standard")
         self.preset_dd.set_selected(self.presets.index(cur_p) if cur_p in self.presets else 0)
         self.preset_dd.connect("notify::selected", lambda d, _p: self.dash.set_preset(self.presets[d.get_selected()]))
-        hero_r.append(self.preset_dd)
+        g_layout.append(self.preset_dd)
         self.edit_btn = Gtk.ToggleButton(icon_name="view-grid-symbolic", valign=Gtk.Align.CENTER)
         self.edit_btn.set_tooltip_text(i18n.tr("Tilpass oversikten: dra flisene til nye plasser og velg størrelse"))
-        self.edit_btn.add_css_class("circular")
         self.edit_btn.connect("toggled", self._on_edit_dash)
-        hero_r.append(self.edit_btn)
+        g_layout.append(self.edit_btn)
         self.edit_bar = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
         eb = Gtk.Box(spacing=10)
         eb.add_css_class("card")
@@ -568,7 +574,7 @@ class MonitorWindow(Adw.ApplicationWindow):
             b.connect("toggled", self._on_range, secs)
             seg.append(b)
         rng.append(seg)
-        hero_r.insert(rng, 1)                                   # 1 min / 10 min / 1 time etter statusen
+        self._g_graph.append(rng)                              # 1 min / 10 min / 1 time – egen gruppe
         for key, c in cards:
             flow.add(key, c, 2, on_click=lambda k=key: self.open_details("gpu" if k.startswith("amd") else k))
         page.append(flow)
@@ -580,6 +586,11 @@ class MonitorWindow(Adw.ApplicationWindow):
             flow.add("nas", nasstat_ui.NasCard(), 9, on_click=lambda: nasstat_ui.open_stats(self), hidden=True)
         except Exception:  # noqa: BLE001
             applog.log.exception("NAS-kortet")
+        # beslektede ting ved siden av hverandre: ytelse og spill · strøm · nett · dagen | maskinvare · strøm · lagring · nett
+        flow.groups = ["flis-cpu", "flis-gpu", "flis-play", "flis-watt", "flis-mode", "flis-price",
+                       "flis-ping", "flis-down", "flis-weather", "flis-cal", "flis-today",
+                       "cpu", "gpu", "amd*", "mem", "temps", "vifter", "strommodus", "batterier", "disk", "space", "net",
+                       "nas"]
         flow.finish()
         flow.on_edit_request = lambda: self.edit_btn.set_active(not self.edit_btn.get_active())
         page.append(topbar)                   # Tilbakestill nederst – sjelden brukt

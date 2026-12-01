@@ -13,6 +13,22 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.37", "To nye design – Windows og KDE – og ryddigere knapper", [
+            "Nytt design «Windows»: som Windows 11 – rolig Mica-bakgrunn, Segoe-skrift, små hjørner, blå strek ved "
+            "valgt menyrad, faner med strek under og Windows-brytere. Følger mørk og lys modus",
+            "Nytt design «KDE»: som KDE Plasma (Breeze) – flatt og kompakt, blå kant når musa er over, Noto Sans og "
+            "Breeze-farger. Følger mørk og lys modus",
+            "Begge gjelder hele appen: PC-en (Linux og Windows), mobilappen og Android TV. Velg under Innstillinger › "
+            "Utseende › Design (mobilen: System › Utseende)",
+            "Oversikt: flisene og kortene står i grupper – ytelse og spill, strøm, nett og dagen; maskinvare, strøm, "
+            "lagring og nett (gjelder alle som ikke har flyttet på dem selv)",
+            "Oversikt: knappene øverst holder sammen i tre grupper – status, grafenes tidsrom og oppsett",
+            "NAS-disken: fanene står i grupper – filer og media, kopier, drift av NAS-en og tilgang utenfra",
+            "Mobilen › System › PC-en: vindusknapper og strømknapper hver på sin rad",
+            "Rettet: fire knapper i Spill › Spill+ (lydprofil, skjermprofil, DPI, del oppsett) krasjet hvis de ble "
+            "trykket før spill-lista var hentet",
+            "Alle knappene er testet: 27 sider på PC-en i alle designene og 281 knapper i mobilappen",
+        ]),
     ("1.0.36", "«Bare deling» – NAS-en med bare Samba og Tailscale", [
             "NAS-disken › Funksjoner › «Bare deling»: slår av alt Kontrollsenter har lagt på NAS-en (torrent, DLNA, "
             "delelenker, disk-varsler, nattjobber, leggetid, sky-backup, søk, papirkurv og logg). Fildeling, "
