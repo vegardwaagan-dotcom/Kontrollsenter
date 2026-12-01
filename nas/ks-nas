@@ -373,7 +373,7 @@ def _oppdater(c):
     return "oppdateringer automatisk"
 
 
-def _timers():
+def _timers(c=None):
     write("/etc/systemd/system/ks-nas-natt.service",
           "[Unit]\nDescription=Kontrollsenter: nattjobb (plassoversikt, papirkurv)\n[Service]\nType=oneshot\n"
           "Nice=15\nIOSchedulingClass=idle\nExecStart=/usr/local/sbin/ks-nas natt\n")
@@ -390,8 +390,10 @@ def _timers():
           "[Service]\nExecStart=/usr/local/sbin/ks-del-server\nNice=10\nRestart=on-failure\nUser=root\n"
           "[Install]\nWantedBy=multi-user.target\n")
     sh(["systemctl", "daemon-reload"])
-    for u in ("ks-nas-natt.timer", "ks-nas-tick.timer", "ks-del.service"):
+    for u in ("ks-nas-natt.timer", "ks-del.service"):
         sh(["systemctl", "enable", "--now", u])
+    # leggetid-sjekken (hvert 5. min) trengs bare når leggetid er på – ellers sparer vi en Python-start hvert 5. minutt
+    sh(["systemctl", "enable" if (c or conf()).get("leggetid") else "disable", "--now", "ks-nas-tick.timer"])
     return "tidsur ok"
 
 
@@ -412,7 +414,7 @@ def _plocate():
 
 def apply():
     c = conf()
-    res = [_smb_global(c), _dlna(c), _transmission(c), _smart(c), _spinndown(c), _oppdater(c), _timers(), _plocate()]
+    res = [_smb_global(c), _dlna(c), _transmission(c), _smart(c), _spinndown(c), _oppdater(c), _timers(c), _plocate()]
     if os.path.exists(ETC + "/sky.json"):
         _sky_timer(c)
     tick()

@@ -13,6 +13,11 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.35", "NAS-en hviler bedre når ingen bruker den", [
+            "Delelenke-tjenesten på NAS-en våknet to ganger i sekundet selv uten bruk – nå sover den (svarer fortsatt "
+            "med en gang)",
+            "Leggetid-sjekken (hvert 5. minutt) kjører bare når leggetid er slått på",
+        ]),
     ("1.0.34", "Målinger fra NAS-disken", [
             "NAS-disken › Målinger: prosessor, minne, temperaturer, disk (fart, helse, SMART, om den spinner), plass, "
             "nettverk og Tailscale, tjenester, torrent og de mest aktive prosessene – med grafer for siste 30 minutter",
