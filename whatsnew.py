@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.32", "Strømmodus virker på CachyOS og Arch", [
+            "Rettet: knappene i Strømmodus ble låst for godt hvis strømtjenesten startet etter Kontrollsenter – nå "
+            "vekkes tjenesten, og knappene låses opp av seg selv når den er klar",
+            "Mangler strømprofiler (vanlig på CachyOS/Arch), vises «Slå på strømmodus»: installerer og slår på "
+            "power-profiles-daemon (eller tuned-ppd hvis det finnes) med ett passord",
+            "Styrer TLP eller auto-cpufreq strømmen, står det i kortet i stedet for en uforklart grå knapperad",
+        ]),
     ("1.0.31", "Grønne ringeknapper og rød Legg på i chatten", [
             "Oppe til høyre i chatten: «Ring» og «Gruppe» er tydelige grønne knapper",
             "Ny «Legg på»-knapp oppe til høyre: rød når du er i en samtale eller talekanal, grå når ingenting er aktivt",

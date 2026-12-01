@@ -440,6 +440,18 @@ class PowerCard(Gtk.Box):
         gpu_row.set_visible(has_nvidia and not IS_WIN)      # Windows: strømgrensen styres av driveren
         inner.append(gpu_row)
 
+        # Mangler strømprofil-tjenesten (vanlig på Arch/CachyOS): én knapp som installerer/slår den på
+        self.fix_row = Gtk.Box(spacing=8, visible=False)
+        self.fix_lbl = Gtk.Label(xalign=0, wrap=True, hexpand=True)
+        self.fix_lbl.add_css_class("caption")
+        self.fix_row.append(self.fix_lbl)
+        self.fix_btn = Gtk.Button(label="Slå på strømmodus", valign=Gtk.Align.CENTER)
+        self.fix_btn.add_css_class("suggested-action")
+        self.fix_btn.connect("clicked", self._on_fix)
+        self.fix_row.append(self.fix_btn)
+        inner.append(self.fix_row)
+        self._probing = False
+
         self._updating = False
         self._gpu_mode_applied = None
         if IS_WIN:
@@ -447,13 +459,120 @@ class PowerCard(Gtk.Box):
             self._sync()
             GLib.timeout_add_seconds(10, lambda: (self._sync(), True)[1])   # fang opp bytte gjort i Windows
             return
+        self._connect()
+        self._sync()
+        GLib.timeout_add_seconds(15, self._watch)          # tjenesten kan komme senere enn Kontrollsenter
+
+    def _connect(self):
         try:
             self.proxy = Gio.DBusProxy.new_for_bus_sync(
                 Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None, PP_BUS, PP_PATH, PP_BUS, None)
             self.proxy.connect("g-properties-changed", lambda *_: self._sync())
+            self.proxy.connect("notify::g-name-owner", lambda *_: GLib.idle_add(self._reconnect))
         except GLib.Error:
             self.proxy = None
+
+    def _reconnect(self):
+        self._connect()
         self._sync()
+        return False
+
+    def _watch(self):
+        if self.active_profile() is None:
+            self._probe()
+        return True
+
+    def _probe(self):
+        """Ingen profil i hurtigbufferen: spør tjenesten direkte (starter den via D-Bus om den sover)."""
+        if self._probing or IS_WIN:
+            return
+        self._probing = True
+
+        def work():
+            mode = None
+            try:
+                bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+                r = bus.call_sync(PP_BUS, PP_PATH, "org.freedesktop.DBus.Properties", "Get",
+                                  GLib.Variant("(ss)", (PP_BUS, "ActiveProfile")), GLib.VariantType("(v)"),
+                                  Gio.DBusCallFlags.NONE, 8000, None)
+                mode = r.unpack()[0]
+            except GLib.Error:
+                pass
+
+            def done():
+                self._probing = False
+                if mode:
+                    self._connect()
+                    if self.proxy:
+                        self.proxy.set_cached_property("ActiveProfile", GLib.Variant("s", mode))
+                self._sync(probed=True)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def fix_cmds():
+        """Root-kommandoer som gir strømprofiler: bruk det som finnes (tuned-ppd eller power-profiles-daemon),
+        ellers installer power-profiles-daemon. TLP/auto-cpufreq stoppes ikke – de vises som årsak."""
+        def have(unit):
+            try:
+                return subprocess.run(["systemctl", "cat", unit], capture_output=True, timeout=10).returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                return False
+        if have("tuned-ppd.service"):
+            return ["systemctl unmask tuned.service tuned-ppd.service 2>/dev/null || true",
+                    "systemctl enable --now tuned.service tuned-ppd.service"]
+        cmds = []
+        if not have("power-profiles-daemon.service"):
+            if shutil.which("pacman"):
+                cmds.append("pacman -S --noconfirm --needed power-profiles-daemon")
+            elif shutil.which("dnf"):
+                cmds.append("dnf install -y power-profiles-daemon || dnf install -y tuned-ppd")
+            elif shutil.which("apt-get"):
+                cmds.append("DEBIAN_FRONTEND=noninteractive apt-get install -y power-profiles-daemon")
+            elif shutil.which("zypper"):
+                cmds.append("zypper --non-interactive install power-profiles-daemon")
+            else:
+                return []
+        cmds += ["systemctl unmask power-profiles-daemon.service 2>/dev/null || true",
+                 "if systemctl cat tuned-ppd.service >/dev/null 2>&1 && ! systemctl cat power-profiles-daemon.service "
+                 ">/dev/null 2>&1; then systemctl enable --now tuned.service tuned-ppd.service; "
+                 "else systemctl enable --now power-profiles-daemon.service; fi"]
+        return cmds
+
+    @staticmethod
+    def blocker():
+        for unit, name in (("tlp.service", "TLP"), ("auto-cpufreq.service", "auto-cpufreq")):
+            try:
+                if subprocess.run(["systemctl", "is-active", "--quiet", unit], timeout=10).returncode == 0:
+                    return name
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return None
+
+    def _on_fix(self, _btn):
+        cmds = self.fix_cmds()
+        if not cmds:
+            self.fix_lbl.set_label("Fant ingen pakkebehandler – installer «power-profiles-daemon» selv.")
+            return
+        self.fix_btn.set_sensitive(False)
+        self.fix_lbl.set_label("Installerer og slår på strømprofiler … (du blir spurt om passordet)")
+
+        def work():
+            import tools
+            ok, msg = tools.run_root(cmds)
+
+            def done():
+                self.fix_btn.set_sensitive(True)
+                if not ok:
+                    self.fix_lbl.set_label(f"Det gikk ikke: {msg or 'avbrutt'}")
+                    return False
+                self.fix_lbl.set_label("Strømprofiler er slått på ✓")
+                self._connect()
+                self._probe()
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
 
     # --- fart per modus ----------------------------------------------------
     PEAKS_FILE = os.path.expanduser("~/.config/systemmonitor/peaks.json")
@@ -563,13 +682,27 @@ class PowerCard(Gtk.Box):
         v = self.proxy.get_cached_property("ActiveProfile")
         return v.unpack() if v else None
 
-    def _sync(self):
+    def _sync(self, probed=False):
         mode = self.active_profile()
         if mode is None:
+            if not IS_WIN and not probed:
+                self._probe()                                  # prøv å vekke tjenesten før vi gir opp
             self.status.set_label("Strømprofiler er ikke tilgjengelig")
             for b in self.buttons.values():
                 b.set_sensitive(False)
+            if not IS_WIN and probed:
+                bl = self.blocker()
+                self.fix_lbl.set_label(
+                    f"{bl} styrer strømmen på denne PC-en og stopper strømprofilene. Slå av {bl} for å bruke "
+                    "Strømmodus her." if bl else
+                    "Strømprofil-tjenesten (power-profiles-daemon) mangler eller er av på denne PC-en.")
+                self.fix_btn.set_visible(not bl)
+                self.fix_row.set_visible(True)
             return
+        if not IS_WIN:
+            self.fix_row.set_visible(False)
+        for b in self.buttons.values():
+            b.set_sensitive(True)
         self._updating = True
         for key, b in self.buttons.items():
             b.set_active(key == mode)
