@@ -180,6 +180,7 @@
       return;
     }
     torState.busy = false;
+    if (data && data.off) { box.innerHTML = '<p class="dim small">Torrent er av («Bare deling» under NAS-funksjoner › Valg). Slå på «Behold torrent» der for å bruke den.</p>'; return; }
     if (torState.menu) return;                                  // ikke tegn på nytt mens en meny er åpen
     const st = data.stats || {}, ses = data.session || {}, dests = data.destinations || [];
     const list = (data.torrents || []).slice().sort((a, b) => (a.done - b.done) || (a.queuePosition - b.queuePosition));

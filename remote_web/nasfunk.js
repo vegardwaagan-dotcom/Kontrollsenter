@@ -17,7 +17,12 @@
   const body = () => $f("#nf-body");
   const get = (w, extra) => api("/api/nas/funk?w=" + w + (extra || ""), undefined, 60000);
   async function doF(op, args, quiet) {
-    const r = await act(Object.assign({ a: "nas", do: "funk", op }, args || {}), true);
+    const body = Object.assign({ a: "nas", do: "funk", op }, args || {});
+    let r;
+    if (op === "set") {                       // NAS-en starter/stopper tjenester – kan ta et minutt
+      toast("Lagrer på NAS-en …");
+      try { r = await api("/api/action", body, 300000); } catch (e) { r = { ok: false, msg: e.message }; }
+    } else r = await act(body, true);
     if (r && !quiet) toast(r.ok ? r.msg : "Feil: " + (r.msg || "ukjent"));
     return r;
   }
@@ -172,7 +177,17 @@
       const st = await get("status"); const c = st.conf || {};
       const sw = (k, label) => `<label class="row between"><span>${label}</span><input type="checkbox" data-k="${k}"${c[k] ? " checked" : ""}></label>`;
       const tm = (k) => `<input type="time" data-t="${k}" value="${esc3(c[k] || "")}" style="width:7em">`;
-      body().innerHTML = sw("papirkurv", "🗑 Papirkurv") + sw("dlna", `📺 Film på TV-en (DLNA)${st.dlna && st.dlna.filmer != null ? " – " + st.dlna.filmer + " videoer" : ""}`) +
+      const bare = '<div class="nf-bare"><label class="row between"><b>🧊 Bare deling (Samba og Tailscale)</b><input type="checkbox" id="nf-bare"' + (c.bare_deling ? " checked" : "") + "></label>"
+        + '<label class="row between"><span>Behold torrent (overstyrer)</span><input type="checkbox" id="nf-baretor"' + (c.bare_torrent ? " checked" : "") + (c.bare_deling ? "" : " disabled") + "></label>"
+        + '<p class="dim small">Slår av torrent, DLNA, delelenker, disk-varsler, nattjobber, leggetid, sky-backup og søk. Fildeling, Tailscale og sikkerhetsoppdateringer kjører videre.</p></div>';
+      const bareWire = () => {
+        $f("#nf-bare").onchange = async (e) => { const on = e.target.checked;
+          if (on && !(await confirmDlg("Slå av alle NAS-funksjonene og bare bruke fildeling og Tailscale?"))) { e.target.checked = false; return; }
+          await doF("set", { set: { bare_deling: on } }); show("valg"); };
+        $f("#nf-baretor").onchange = async (e) => { await doF("set", { set: { bare_torrent: e.target.checked } }); show("valg"); };
+      };
+      if (c.bare_deling) { body().innerHTML = bare + '<p>✓ NAS-en kjører bare fildeling og Tailscale' + (c.bare_torrent ? " – og torrent" : "") + ".</p>"; bareWire(); return; }
+      body().innerHTML = bare + sw("papirkurv", "🗑 Papirkurv") + sw("dlna", `📺 Film på TV-en (DLNA)${st.dlna && st.dlna.filmer != null ? " – " + st.dlna.filmer + " videoer" : ""}`) +
         sw("torrent_sorter", "🧲 Sorter ferdige torrenter") + sw("torrent_slippmappe", "📂 Slippmappe Felles/Torrent") +
         sw("skilpadde_tidsplan", "🐢 Skilpaddefart") + `<div class="row">fra ${tm("skilpadde_fra")} til ${tm("skilpadde_til")}</div>` +
         sw("leggetid", "🌙 Leggetid" + (st.leggetid_aktiv ? " (stengt nå)" : "")) + `<div class="row">fra ${tm("leggetid_fra")} til ${tm("leggetid_til")}</div>` +
@@ -187,6 +202,7 @@
         set.leggetid_ip = $f("#nf-ips").value.split(/\s+/).filter(Boolean);
         await doF("set", { set }); show("valg");
       };
+      bareWire();
     },
     async vekk() {
       const r = await get("pcs");

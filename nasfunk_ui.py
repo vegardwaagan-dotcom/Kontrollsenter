@@ -104,7 +104,7 @@ class FunkPanel(Gtk.Box):
         self.msg = _lbl(_t("Henter fra NAS-en …"), dim=True, small=True)
         self.append(self.msg)
         self.boxes = {}
-        for key in ("finn", "papirkurv", "dlna", "torrent", "hent", "del", "disk", "plass", "sky", "leggetid",
+        for key in ("bare", "finn", "papirkurv", "dlna", "torrent", "hent", "del", "disk", "plass", "sky", "leggetid",
                     "oppdater", "vekk", "logg"):
             b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             self.boxes[key] = b
@@ -156,13 +156,43 @@ class FunkPanel(Gtk.Box):
                 return
             self.st = st
             self.msg.set_label("")
+            bare = bool((st.get("conf") or {}).get("bare_deling"))
             for k in self.boxes:
-                getattr(self, f"_r_{k}")(st)
+                show = k == "bare" or not bare                  # «Bare deling»: bare bryteren vises
+                self.boxes[k].set_visible(show)
+                if show:
+                    getattr(self, f"_r_{k}")(st)
         _bg(nasfunk.status, done)
 
     def _put(self, key, card):
         _clear(self.boxes[key])
         self.boxes[key].append(card)
+
+    # ------------------------------------------------------------ bare deling
+    def _r_bare(self, st):
+        conf = st.get("conf") or {}
+        on, tor = bool(conf.get("bare_deling")), bool(conf.get("bare_torrent"))
+        c, i = _card("🧊 Bare deling (Samba og Tailscale)",
+                     "Slår av alle NAS-funksjonene Kontrollsenter har lagt på: torrent, film på TV-en (DLNA), "
+                     "delelenker, disk-varsler, nattjobber (opprydding, plakater, undertekster), leggetid, sky-backup og "
+                     "søkeregisteret. Papirkurven og loggen i delingene slås også av. Fildeling (Samba), Tailscale, "
+                     "SSH, nettvakten og Debian sine sikkerhetsoppdateringer kjører videre. Slår du den av igjen, "
+                     "kommer alt tilbake slik det var.")
+        row, _sw = _switch("Bare deling", on, lambda v: self._set_bare(bare_deling=v))
+        i.append(row)
+        row2, sw2 = _switch("Behold torrent (overstyrer «Bare deling»)", tor,
+                            lambda v: self._set_bare(bare_torrent=v))
+        sw2.set_sensitive(on)
+        i.append(row2)
+        if on:
+            i.append(_lbl(_t("✓ NAS-en kjører bare fildeling og Tailscale" + (" – og torrent." if tor else ".")),
+                          small=True))
+        self._put("bare", c)
+
+    def _set_bare(self, **kw):
+        import nasfunk
+        self.do(lambda: (nasfunk.settings(**kw), "Lagret ✓ – NAS-en er oppdatert")[1], self.refresh,
+                "Slår av og på tjenester på NAS-en …")
 
     # ------------------------------------------------------------ søk
     def _r_finn(self, st):

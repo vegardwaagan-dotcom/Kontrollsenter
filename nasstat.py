@@ -157,7 +157,10 @@ def _parse_slow(txt):
             return None
     s["smb_clients"], s["failed_units"], s["link_mbit"], s["ts_peers"] = i(p[4]), i(p[5]), i(p[6]), i(p[7])
     try:
+        import nasfunk
         import nastorrent
+        if not nasfunk.torrent_on():
+            raise RuntimeError("torrent er av")
         st = nastorrent._call({"a": "list"}, 30)
         stats = st.get("stats") or {}
         tl = st.get("torrents") or []

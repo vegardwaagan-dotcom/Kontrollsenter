@@ -575,6 +575,8 @@ class Background:
             import nasctl
             if not funksjoner.nas_ctl_on() or not nasctl.cfg().get("setup"):
                 return
+            if __import__("nasfunk").bare_cached():           # «Bare deling»: ikke spør NAS-en om funksjonene
+                return
         except Exception:  # noqa: BLE001
             return
         self._nas_busy = True
@@ -648,6 +650,8 @@ class Background:
             import funksjoner
             import nasctl
             if not funksjoner.nas_ctl_on() or not nasctl.cfg().get("setup"):
+                return
+            if not __import__("nasfunk").torrent_on():          # torrent er av («Bare deling»)
                 return
         except Exception:  # noqa: BLE001
             return

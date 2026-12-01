@@ -72,13 +72,64 @@ def call(*args, timeout=120):
 
 
 # ------------------------------------------------------------------ det appen bruker
+_BARE_FILE = os.path.expanduser("~/.config/systemmonitor/nas-bare.json")
+
+
+def remember_bare(on, torrent=None):
+    """Husk «Bare deling» (og «Behold torrent») her, så bakgrunnssjekker og faner vet det uten å spørre NAS-en."""
+    if torrent is None:
+        torrent = _bare_state().get("torrent", False)
+    try:
+        os.makedirs(os.path.dirname(_BARE_FILE), exist_ok=True)
+        with open(_BARE_FILE, "w", encoding="utf-8") as f:
+            json.dump({"bare": bool(on), "torrent": bool(torrent), "t": time.time()}, f)
+    except OSError:
+        pass
+    for fn in list(_BARE_LISTENERS):
+        try:
+            fn(bool(on))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _bare_state():
+    try:
+        with open(_BARE_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def torrent_on():
+    """Torrent kjører på NAS-en: alltid, unntatt i «Bare deling» uten «Behold torrent»."""
+    s = _bare_state()
+    return not s.get("bare") or bool(s.get("torrent"))
+
+
+_BARE_LISTENERS = []
+
+
+def bare_cached():
+    return bool(_bare_state().get("bare"))
+
+
 def status():
-    return call("status", timeout=60)
+    st = call("status", timeout=60)
+    if isinstance(st, dict) and isinstance(st.get("conf"), dict):
+        b, tor = bool(st["conf"].get("bare_deling")), bool(st["conf"].get("bare_torrent"))
+        s = _bare_state()
+        if b != bool(s.get("bare")) or tor != bool(s.get("torrent")):
+            remember_bare(b, tor)
+    return st
 
 
 def settings(**kw):
     """Endre innstillinger på NAS-en (f.eks. papirkurv=True, dlna=False, skilpadde_fra="18:00")."""
-    return call("set", json.dumps(kw, ensure_ascii=False), timeout=900)
+    r = call("set", json.dumps(kw, ensure_ascii=False), timeout=900)
+    if "bare_deling" in kw or "bare_torrent" in kw:
+        s = _bare_state()
+        remember_bare(kw.get("bare_deling", s.get("bare", False)), kw.get("bare_torrent", s.get("torrent", False)))
+    return r
 
 
 def finn(q):

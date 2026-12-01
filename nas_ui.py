@@ -132,13 +132,22 @@ class NasPage(TabbedPage):
         self._loaded = False
 
     def set_control_enabled(self, enabled):
+        self._ctl_on = bool(enabled)
+        import nasfunk
+        if self._bare_cb not in nasfunk._BARE_LISTENERS:
+            nasfunk._BARE_LISTENERS.append(self._bare_cb)
+        bare, tor = nasfunk.bare_cached(), nasfunk.torrent_on()
         for name in ("styring", "maling", "torrent", "funksjoner", "film"):
             child = self.stack.get_child_by_name(name)
             if child is None:
                 continue
-            if not enabled and self.stack.get_visible_child_name() == name:
+            show = enabled and not (name == "torrent" and not tor) and not (name == "film" and bare)
+            if not show and self.stack.get_visible_child_name() == name:
                 self.show_tab("filer")
-            child.set_child_visible(bool(enabled))
+            child.set_child_visible(bool(show))
+
+    def _bare_cb(self, _on):
+        GLib.idle_add(lambda: (self.set_control_enabled(getattr(self, "_ctl_on", True)), False)[1])
 
     def open_at(self, share, path):
         """Vis en mappe i fanen Filer (brukes av Torrent: «Åpne mappa»)."""

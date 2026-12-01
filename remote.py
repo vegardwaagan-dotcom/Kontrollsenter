@@ -1612,6 +1612,8 @@ def _handler(remote):
                             return self._send(502, {"error": str(e), "addresses": nastail.addresses()})
                     if p == "/api/nas/torrents":
                         import nasctl
+                        if not __import__("nasfunk").torrent_on():
+                            return self._send(200, {"off": True, "torrents": []})
                         try:
                             return self._send(200, nasctl.torrents())
                         except Exception as e:  # noqa: BLE001

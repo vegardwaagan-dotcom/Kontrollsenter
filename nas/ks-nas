@@ -55,7 +55,12 @@ DEFAULTS = {
     "undertekster": True, "undertekst_spraak": "no,en",   # OpenSubtitles (trenger API-nøkkel)
     "musikkliste": True,          # «Alle sanger.m3u» i Felles/Musikk
     "sky": False, "sky_mapper": [], "sky_kl": "04:30", "sky_fart_mbit": 8,
+    "bare_deling": False,         # bare Samba + Tailscale: alt annet Kontrollsenter har lagt på NAS-en stoppes
+    "bare_torrent": False,        # … men behold torrent (overstyrer «Bare deling» for Transmission)
 }
+# Det «Bare deling» stopper (Samba, Tailscale, SSH, nettvakten og Debian-sikkerhetsoppdateringer kjører videre)
+BARE_OFF = ("transmission-daemon.service", "minidlna.service", "ks-del.service", "smartmontools.service",
+            "ks-nas-natt.timer", "ks-nas-tick.timer", "ks-sky.timer", "plocate-updatedb.timer")
 
 
 def out(x):
@@ -412,8 +417,26 @@ def _plocate():
     return "søk ok" if shutil.which("plocate") else "søk: plocate mangler"
 
 
+def _bare(c):
+    keep = {"transmission-daemon.service"} if c.get("bare_torrent") else set()
+    for u in BARE_OFF:
+        if u not in keep:
+            sh(["systemctl", "disable", "--now", u])
+    if keep:                                              # torrent beholdes: sørg for at den går, med riktige valg
+        _transmission(c)
+        sh(["systemctl", "enable", "--now", "transmission-daemon.service"])
+    if write(LEGGETID, ""):                               # ingen leggetid-sperre igjen
+        sh(["smbcontrol", "smbd", "reload-config"])
+    return "bare deling: bare Samba og Tailscale" + (" (og torrent)" if keep else "") + " kjører"
+
+
 def apply():
     c = conf()
+    if c.get("bare_deling"):
+        plain = dict(c, papirkurv=False, logg=False)       # ren Samba (papirkurven ryddes ellers av nattjobben)
+        return {"ok": True, "resultat": [_smb_global(plain), _spinndown(c), _oppdater(c), _bare(c)]}
+    for u in ("transmission-daemon.service", "plocate-updatedb.timer"):      # tilbake fra «Bare deling»
+        sh(["systemctl", "enable", "--now", u])
     res = [_smb_global(c), _dlna(c), _transmission(c), _smart(c), _spinndown(c), _oppdater(c), _timers(c), _plocate()]
     if os.path.exists(ETC + "/sky.json"):
         _sky_timer(c)

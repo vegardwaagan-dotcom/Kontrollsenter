@@ -13,6 +13,14 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.36", "«Bare deling» – NAS-en med bare Samba og Tailscale", [
+            "NAS-disken › Funksjoner › «Bare deling»: slår av alt Kontrollsenter har lagt på NAS-en (torrent, DLNA, "
+            "delelenker, disk-varsler, nattjobber, leggetid, sky-backup, søk, papirkurv og logg). Fildeling, "
+            "Tailscale, SSH, nettvakten og sikkerhetsoppdateringer kjører videre. Av igjen = alt tilbake som før",
+            "«Behold torrent» overstyrer «Bare deling», så torrent kan kjøre selv om alt annet er av",
+            "Fanene Torrent og Film og serier skjules når de er av, og PC-en slutter å spørre NAS-en om dem",
+            "Samme brytere i mobilappen (NAS-funksjoner › Valg). Lagring av NAS-valg fra mobilen venter nå lenge nok",
+        ]),
     ("1.0.35", "NAS-en hviler bedre når ingen bruker den", [
             "Delelenke-tjenesten på NAS-en våknet to ganger i sekundet selv uten bruk – nå sover den (svarer fortsatt "
             "med en gang)",
