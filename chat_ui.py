@@ -143,6 +143,36 @@ def _ask(parent, heading, body, fields, on_ok, ok_label="OK"):
     dlg.present(parent)
 
 
+_CALL_CSS = """
+button.ks-hangup, button.ks-hangup:backdrop { background-color: #e01b24; background-image: none; color: #ffffff;
+  font-weight: 700; border-radius: 99px; padding: 4px 14px; min-height: 30px; border: none;
+  box-shadow: 0 2px 8px alpha(#e01b24, 0.35); }
+button.ks-hangup:hover { background-color: #f02b34; }
+button.ks-hangup label, button.ks-hangup image { color: #ffffff; }
+button.ks-hangup-idle, button.ks-hangup-idle:disabled { background-color: alpha(#808080, 0.18); background-image: none;
+  color: alpha(#808080, 0.9); font-weight: 600; border-radius: 99px; padding: 4px 14px; min-height: 30px; border: none;
+  box-shadow: none; }
+button.ks-hangup-idle label, button.ks-hangup-idle image { color: alpha(#808080, 0.9); }
+button.ks-callgreen, button.ks-callgreen:backdrop { background-color: #26a269; background-image: none; color: #ffffff;
+  font-weight: 700; border-radius: 99px; padding: 4px 16px; min-height: 34px; border: none;
+  box-shadow: 0 2px 10px alpha(#26a269, 0.45); }
+button.ks-callgreen:hover { background-color: #2ec27e; }
+button.ks-callgreen label { color: #ffffff; }
+button.ks-callgreen image { color: #ffffff; -gtk-icon-size: 20px; }
+"""
+_CALL_CSS_ON = []
+
+
+def _call_css():
+    """Rød legg på / grønn ring – eget stilark over alle temaer, så fargene alltid vises."""
+    if _CALL_CSS_ON:
+        return
+    p = Gtk.CssProvider()
+    p.load_from_string(_CALL_CSS) if hasattr(p, "load_from_string") else p.load_from_data(_CALL_CSS.encode(), -1)
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_USER + 10)
+    _CALL_CSS_ON.append(p)
+
+
 class ChatPage(Gtk.Box):
     def __init__(self):
         super().__init__(spacing=0)
@@ -203,6 +233,7 @@ class ChatPage(Gtk.Box):
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, hexpand=True)
         for side in ("top", "bottom", "start", "end"):
             getattr(right, f"set_margin_{side}")(12)
+        _call_css()
         th = Gtk.Box(spacing=8)
         self.title = Gtk.Label(xalign=0, hexpand=True, ellipsize=3)
         self.title.add_css_class("title-3")
@@ -232,6 +263,16 @@ class ChatPage(Gtk.Box):
         self.group_call_btn.add_css_class("ks-callgreen")
         self.group_call_btn.connect("clicked", lambda *_: self._group_call())
         th.append(self.group_call_btn)
+        # Legg på – alltid oppe til høyre: rød når du er i en samtale eller talekanal, grå ellers
+        self.hang_btn = Gtk.Button(tooltip_text=i18n.tr("Legg på"), valign=Gtk.Align.CENTER)
+        hb_ = Gtk.Box(spacing=6)
+        hb_.append(Gtk.Image(icon_name="call-stop-symbolic"))
+        hb_.append(Gtk.Label(label=i18n.tr("Legg på")))
+        self.hang_btn.set_child(hb_)
+        self.hang_btn.add_css_class("ks-hangup-idle")
+        self.hang_btn.set_sensitive(False)
+        self.hang_btn.connect("clicked", lambda *_: self._hang_up())
+        th.append(self.hang_btn)
         right.append(th)
         self.pinbar = Gtk.Button(visible=False, halign=Gtk.Align.FILL)        # 📌 festet melding øverst
         self.pinbar.add_css_class("ks-pinbar")
@@ -623,6 +664,8 @@ class ChatPage(Gtk.Box):
         return b
 
     def _vc_changed(self, what):
+        if what in ("roster", "error", "join", "leave"):
+            self._hang_state()
         if what == "speak":
             self._vc_speak()
         elif what in ("roster", "error") and self.view != "direct":
@@ -1438,6 +1481,28 @@ class ChatPage(Gtk.Box):
                                                                            + str(r)), self.vcbar.refresh(),
                                                      self._bars(), self._channels()))
 
+    def _hang_up(self):
+        """Legg på det du er i: samtale (📞) og/eller talekanal."""
+        import chatvc
+        def work():
+            msg = []
+            if CV._CALL.get("peer") or CV._CALL.get("incoming") or CV._CALL.get("state"):
+                CV.call_end()
+                msg.append("Samtalen er avsluttet")
+            if chatvc.current():
+                chatvc.leave()
+                msg.append("Du forlot talen")
+            return " · ".join(msg) or "Ingen samtale å legge på"
+        _bg(work, lambda r: (self.status.set_label(("✗ " if isinstance(r, Exception) else "") + str(r)), self._bars(),
+                             self.vcbar.refresh()))
+
+    def _hang_state(self):
+        import chatvc
+        live = bool(chatvc.current() or CV._CALL.get("peer") or CV._CALL.get("incoming"))
+        self.hang_btn.set_sensitive(live)
+        for c, on in (("ks-hangup", live), ("ks-hangup-idle", not live)):
+            (self.hang_btn.add_css_class if on else self.hang_btn.remove_css_class)(c)
+
     def _bars(self):
         import phonecam
         live = phonecam.live()
@@ -1456,6 +1521,7 @@ class ChatPage(Gtk.Box):
             self.call_lab.set_label(st)
             self.call_ans.set_visible(bool(CV._CALL.get("incoming")))
         in_dm = self.view == "direct" and self.room.startswith("p:")
+        self._hang_state()
         self.call_btn.set_visible(in_dm)
         self.group_call_btn.set_visible(self.view == "direct")
         game, names = CV.same_game(self.get_root())

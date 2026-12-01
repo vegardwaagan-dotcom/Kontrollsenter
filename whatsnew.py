@@ -13,6 +13,11 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.31", "Grønne ringeknapper og rød Legg på i chatten", [
+            "Oppe til høyre i chatten: «Ring» og «Gruppe» er tydelige grønne knapper",
+            "Ny «Legg på»-knapp oppe til høyre: rød når du er i en samtale eller talekanal, grå når ingenting er aktivt",
+            "Fargene har eget stilark over alle temaer, så de alltid vises (også med glass og egne farger)",
+        ]),
     ("1.0.30", "Servere som ikke forsvinner, og tydeligere samtaleknapper", [
             "Rettet: en venn som ble med i serveren din kunne miste den etter en stund. Medlemmer fjerner nå aldri en "
             "server av seg selv – de spør eieren først, og får riktig versjon tilbake",

@@ -82,6 +82,7 @@ class VoiceBar(Gtk.Box):
         lb_.append(Gtk.Label(label=i18n.tr("Legg på")))
         lv.set_child(lb_)
         lv.add_css_class("ks-hangup")
+        __import__("chat_ui")._call_css()
         lv.connect("clicked", lambda *_: _bg(VC.leave, lambda res: (isinstance(res, Exception) and
                                                                     _status(res, self.status), self.refresh())))
         self.append(lv)
