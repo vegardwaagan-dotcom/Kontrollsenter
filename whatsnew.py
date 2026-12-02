@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.38", "Vinduet husker størrelsen, og knappene tilpasser seg", [
+            "Vinduet åpnes like stort som da du lukket det (også maksimert), uansett om du lukker, avslutter eller "
+            "programmet starter på nytt",
+            "Gjør du vinduet smalere, krymper knappene først – og får de ikke plass, legger de seg på en ny linje under "
+            "de andre. Det samme gjelder fanene øverst på sidene (før: kuttet eller rulling sideveis)",
+            "Vinduet låses på 460 × 520 – mindre blir for trangt",
+        ]),
     ("1.0.37", "To nye design – Windows og KDE – og ryddigere knapper", [
             "Nytt design «Windows»: som Windows 11 – rolig Mica-bakgrunn, Segoe-skrift, små hjørner, blå strek ved "
             "valgt menyrad, faner med strek under og Windows-brytere. Følger mørk og lys modus",
