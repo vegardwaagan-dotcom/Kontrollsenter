@@ -13,6 +13,15 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.41", "Fiks ventemodus og dvale", [
+            "Vedlikehold › Feilsøking › «Ventemodus og dvale»: finner og retter det som ødelegger hvilemodus og dvale – "
+            "med én passordforespørsel. Også i mobilappen (System)",
+            "Linux (alle distroer): PC-en som våkner med en gang (leser loggen og tar bort vekkeretten fra enhetene som "
+            "sender falske signaler – kjent feil på AMD-hovedkort), hvilemodus skrudd av i systemd, NVIDIA og svart skjerm "
+            "etter hvilemodus, s2idle som feiler, og hvorfor dvale ikke går",
+            "Windows: slår på dvale, slår av vekketidtakere og nettverkskort som vekker PC-en (tastatur og mus vekker "
+            "fortsatt), og viser hva som vekket PC-en sist og hva som holder den våken",
+        ]),
     ("1.0.40", "Bildene sortert etter år og måned", [
             "NAS: Google Foto-eksporten og løse bilder/videoer sorteres til Felles/Bilder/<år>/<MM Måned> med riktig "
             "dato, albumene som lenker i Bilder/Album (ingen ekstra plass), og dubletter hoppes over",

@@ -737,6 +737,9 @@ def _feature_action(win, kind, a):
     if kind == "chat":
         F.send_to(a.get("to"), a.get("_dev") or "Mobil", a.get("text"), _notify(win), urgent=bool(a.get("urgent")))
         return True, "Sendt"
+    if kind == "sleepfix":                               # «Fiks ventemodus og dvale» – passordet spørres på PC-en
+        import sleepfix
+        return sleepfix.fix()
     if kind == "chat2":                                  # chat for alle: hjemme, alle, privat (+ /-kommandoer og @ai)
         import app_api
         return True, app_api.chat_send(win, a, _notify(win))
@@ -1873,6 +1876,9 @@ def _handler(remote):
             if what == "me":
                 d = getattr(self, "device", {}) or {}
                 return self._send(200, {"name": d.get("name"), "role": d.get("role", "full")})
+            if what == "sleepcheck":
+                import sleepfix
+                return self._send(200, {"items": sleepfix.report(sleepfix.diagnose())})
             if what == "discord":
                 import discord_ctl
                 return self._send(200, discord_ctl.state())

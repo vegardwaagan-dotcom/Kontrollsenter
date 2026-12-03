@@ -2334,6 +2334,7 @@ class ToolsPage(TabbedPage, _Cards):
             applog.log.exception("trygghet-kort")
         self.tab("feilsoking", "Feilsøking")
         self._try(self._slow_card)
+        self._try(self._sleep_card)
         self._syscheck_card()
         self._try(self._diag_card)
         self._try(self._ai_help_card)
@@ -2498,6 +2499,63 @@ class ToolsPage(TabbedPage, _Cards):
         row.append(b2)
         i.append(row)
         i.append(msg)
+        self.box.append(c)
+
+    def _sleep_card(self):
+        """«Fiks ventemodus og dvale» – Linux (alle distroer) og Windows."""
+        import sleepfix
+        c, i = card("Ventemodus og dvale", "PC-en våkner med en gang, vil ikke sove, får svart skjerm etter hvilemodus "
+                                           "eller dvale virker ikke? Kontrollsenter leser loggen, finner årsaken og "
+                                           "retter det – med én passordforespørsel.")
+        row = Gtk.Box(spacing=8)
+        chk = Gtk.Button(label="Sjekk")
+        fx = Gtk.Button(label="Fiks alt")
+        fx.add_css_class("suggested-action")
+        fx.set_sensitive(False)
+        row.append(chk)
+        row.append(fx)
+        i.append(row)
+        res = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        i.append(res)
+        st = {"items": None}
+
+        def show(items):
+            chk.set_sensitive(True)
+            while (ch := res.get_first_child()) is not None:
+                res.remove(ch)
+            if not isinstance(items, list):
+                res.append(dim(str(items)))
+                return
+            st["items"] = items
+            n = sum(1 for x in items if not x["ok"] and x["cmds"])
+            fx.set_sensitive(n > 0)
+            fx.set_label(f"Fiks alt ({n})" if n else "Ingenting å fikse")
+            for x in items:
+                icon = "✅" if x["ok"] else ("ℹ️" if x["info"] or not x["cmds"] else "❌")
+                col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                col.append(Gtk.Label(label=f"{icon}  {x['title']}", xalign=0, wrap=True))
+                if x["detail"]:
+                    col.append(dim(x["detail"]))
+                res.append(col)
+
+        def check(*_):
+            chk.set_sensitive(False)
+            fx.set_sensitive(False)
+            self._bg(sleepfix.diagnose, show)
+
+        def done(r):
+            fx.set_label("Fiks alt")
+            ok, msg = r if isinstance(r, tuple) else (False, str(r))
+            res.prepend(Gtk.Label(label=("✅ " if ok else "❌ ") + msg, xalign=0, wrap=True))
+            if ok:
+                GLib.timeout_add(800, lambda: (check(), False)[1])
+
+        def do_fix(*_):
+            fx.set_sensitive(False)
+            fx.set_label("Retter …")
+            self._bg(lambda: sleepfix.fix(st["items"]), done)
+        chk.connect("clicked", check)
+        fx.connect("clicked", do_fix)
         self.box.append(c)
 
     def _slow_card(self):

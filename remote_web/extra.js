@@ -1348,3 +1348,26 @@ if (tab === "oversikt") loadHealth(false);
   }
   setTimeout(load, 3000);
 })();
+
+// ---------- Ventemodus og dvale (System) ----------
+(() => {
+  const chk = document.getElementById("sl-chk"), fx = document.getElementById("sl-fix"), res = document.getElementById("sl-res");
+  if (!chk) return;
+  async function check() {
+    chk.disabled = true; fx.disabled = true; res.innerHTML = '<p class="dim">Sjekker PC-en …</p>';
+    let d;
+    try { d = await api("/api/x/sleepcheck", undefined, 90000); } catch (e) { res.innerHTML = '<p class="dim">✗ ' + esc(e.message) + "</p>"; chk.disabled = false; return; }
+    chk.disabled = false;
+    const n = (d.items || []).filter((x) => !x.ok && x.fix).length;
+    fx.disabled = !n; fx.textContent = n ? "Fiks alt (" + n + ")" : "Ingenting å fikse";
+    res.innerHTML = (d.items || []).map((x) => `<div class="kvrow"><b>${x.ok ? "✅" : (x.info || !x.fix ? "ℹ️" : "❌")} ${esc(x.title)}</b>${x.detail ? `<div class="dim">${esc(x.detail)}</div>` : ""}</div>`).join("");
+  }
+  chk.onclick = check;
+  fx.onclick = async () => {
+    fx.disabled = true; fx.textContent = "Retter … (skriv passordet på PC-en)";
+    let r;
+    try { r = await api("/api/action", { a: "sleepfix" }, 300000); } catch (e) { r = { ok: false, msg: e.message }; }
+    toast((r && r.ok ? "✅ " : "❌ ") + ((r && (r.msg || r.error)) || ""));
+    check();
+  };
+})();
