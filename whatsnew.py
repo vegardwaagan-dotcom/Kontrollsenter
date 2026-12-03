@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.45", "WoW: stat-rute ved karakterpanelet", [
+            "WoW-addonen viser en rute ved siden av karakterpanelet (C): hvilke stats du bør satse på for spec-en "
+            "din (mest skade), hva du har nå og et godt mål på levelen din – grønt når du har nådd det",
+            "Virker i WoW Forever, Classic Era og Anniversary (TBC: Hit, Expertise og Haste fra ratings)",
+            "Healer og tank får også prioriteringen for mest skade. /ks rute slår ruten av og på",
+        ]),
     ("1.0.44", "«Lagre til tastaturet» virker", [
             "Rettet: Logitech-tjenesten (ratbagd) avslutter seg når den har vært ledig – trykket du «Lagre til "
             "tastaturet/musen» i det øyeblikket, ble ingenting lagret og knappen sa ingenting. Nå holdes tjenesten "
