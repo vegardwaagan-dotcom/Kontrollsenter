@@ -13,6 +13,11 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.39", "Dashbord-modus på mobilen: synlig vei ut og ringer som passer", [
+            "Mobilen: i dashbord-modus (nettbrett på veggen) var fanelinja og toppen skjult uten synlig vei ut – nå er "
+            "det en «✕ Avslutt dashbord»-knapp i hjørnet (dobbelttrykk virker også med fingeren)",
+            "Rettet: ringene for CPU, GPU og minne ble større enn flisene i dashbord-modus på telefon",
+        ]),
     ("1.0.38", "Vinduet husker størrelsen, og knappene tilpasser seg", [
             "Vinduet åpnes like stort som da du lukket det (også maksimert), uansett om du lukker, avslutter eller "
             "programmet starter på nytt",

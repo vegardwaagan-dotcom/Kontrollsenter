@@ -1230,3 +1230,11 @@ button.hangup:disabled { background: var(--card2); color: var(--dim); box-shadow
 .actions.a2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .actions.a3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .actions.a2 button, .actions.a3 button { width: 100%; min-width: 0; }
+/* dashbord-modus: synlig knapp ut, og ringene får aldri bli større enn flisen (smale skjermer) */
+#dash-exit { position: fixed; z-index: 30; top: calc(8px + env(safe-area-inset-top)); right: 10px; min-height: 34px;
+  padding: 6px 12px; font-size: 13px; border-radius: 999px; opacity: .75;
+  background: color-mix(in srgb, var(--card2) 85%, transparent); border: 1px solid var(--line); }
+#dash-exit:hover, #dash-exit:focus-visible { opacity: 1; }
+body.dash .tile .gauge { width: min(150px, 100%); height: auto; aspect-ratio: 1; max-width: 100%; }
+@media (max-width: 600px) { body.dash .tile .gauge { width: min(112px, 100%); } body.dash .tile .gauge .v { font-size: 22px; } }
+body.dash .tile { min-width: 0; overflow: hidden; }

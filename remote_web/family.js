@@ -357,6 +357,14 @@ $("#search-q").oninput = () => {
 function applyDash() {
   const on = pref("dash", false);
   document.body.classList.toggle("dash", on);
+  let ex = document.getElementById("dash-exit");        // synlig vei ut – fanelinja er skjult i dashbord-modus
+  if (on && !ex) {
+    ex = document.createElement("button");
+    ex.id = "dash-exit"; ex.type = "button"; ex.textContent = "✕ Avslutt dashbord";
+    ex.onclick = () => { setPref("dash", false); applyDash(); };
+    document.body.appendChild(ex);
+  }
+  if (ex) ex.hidden = !on;
   if (KS && KS.keepAwake) KS.keepAwake(on);
   $("#dash").checked = on;
 }
@@ -366,6 +374,12 @@ const applyEco = () => document.body.classList.toggle("eco", !!(pref("eco", fals
 $("#eco").onchange = () => { setPref("eco", $("#eco").checked); applyEco(); };
 applyEco();
 document.addEventListener("dblclick", () => { if (document.body.classList.contains("dash")) { setPref("dash", false); applyDash(); } });
+let dashTap = 0;                                           // dobbelttrykk med fingeren (dblclick kommer ikke alltid på telefon)
+document.addEventListener("touchend", (e) => {
+  if (!document.body.classList.contains("dash") || e.touches.length) return;
+  const t = Date.now();
+  if (t - dashTap < 350) { dashTap = 0; setPref("dash", false); applyDash(); } else dashTap = t;
+}, { passive: true });
 
 let lastPoll = 0;
 const famPoll = poll;
