@@ -1813,6 +1813,18 @@ def _handler(remote):
                         return self._send(403, {"error": str(e)})
                     except ValueError as e:
                         return self._send(400, {"error": str(e)})
+                if p == "/api/friend/help":                 # fjernhjelp fra en venn – bare med «La venner hjelpe meg» og ja
+                    import friends
+                    import friendhelp
+                    if not friends.check_key((parse_qs(urlparse(self.path).query).get("k") or [""])[0]):
+                        return self._send(403, {"error": "feil vennekode eller deling er av"})
+                    ip = self.client_address[0]
+                    if ip.startswith("::ffff:"):
+                        ip = ip[7:]
+                    try:
+                        return self._send(200, friendhelp.handle(body, ip, remote.win))
+                    except PermissionError as e:
+                        return self._send(403, {"error": str(e)})
                 if p == "/api/friend/chat":                 # chat fra en venn (vennekoden + må stå i vennelista)
                     import friends
                     import chat

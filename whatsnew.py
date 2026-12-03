@@ -13,6 +13,11 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.48", "Fjernhjelp mellom venner", [
+            "PC-er utenfor hjemmet › «Fjernhjelp mellom venner»: en venn kan hente feilsøkingsrapporten din (logger, "
+            "krasj, systemsjekk, ventemodus) og be om faste rettinger – bare når du har slått på «La venner hjelpe meg» "
+            "og sagt ja på skjermen (gjelder én time). Rettinger spør om passordet ditt",
+        ]),
     ("1.0.47", "Samtaler i chatten: raskere, ryddigere og med lyd", [
             "Det ringer med en gang: ringemeldingene sendes samtidig til alle, før lyden startes",
             "Ingen gjentatt ringing: samme samtale ringer bare én gang (før kunne den ringe mange ganger fra køen), og "

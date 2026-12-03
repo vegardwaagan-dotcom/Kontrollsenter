@@ -218,11 +218,92 @@ class FriendsPage(Gtk.ScrolledWindow):
             self.get_root(), None, None, None))
         i.append(tsb)
         box.append(c)
+        self._help_card(box)
         self._show_invite()
         self.refresh()
         GLib.timeout_add_seconds(15, lambda: (self.get_mapped() and self.refresh(), True)[1])
 
     # ------------------------------------------------------------------
+    def _help_card(self, box):
+        """Fjernhjelp mellom venner: la venner hjelpe deg (med ditt ja) – og hjelp en venn (rapport og rettinger)."""
+        import friendhelp as FH
+        c, i = _card("Fjernhjelp mellom venner",
+                     "En venn kan hente feilsøkingsrapporten din (logger og systeminfo) og be om faste rettinger. Du "
+                     "blir spurt på skjermen først, ja-et gjelder én time, og rettinger spør om passordet ditt.")
+        r = Gtk.Box(spacing=10)
+        r.append(Gtk.Label(label=_t("La venner hjelpe meg"), xalign=0, hexpand=True))
+        sw = Gtk.Switch(active=FH.cfg().get("on", False), valign=Gtk.Align.CENTER)
+        sw.connect("notify::active", lambda s, _p: FH.set_on(s.get_active()))
+        r.append(sw)
+        i.append(r)
+        hr = Gtk.Box(spacing=8)
+        names = [f["name"] for f in F.cfg()["friends"]]
+        dd = Gtk.DropDown.new_from_strings(names or [_t("(ingen venner ennå)")])
+        dd.set_sensitive(bool(names))
+        hr.append(Gtk.Label(label=_t("Hjelp"), xalign=0))
+        hr.append(dd)
+        rep = Gtk.Button(label=_t("Hent rapport"))
+        hr.append(rep)
+        fixes = Gtk.DropDown.new_from_strings([t for t, _f in FH.FIXES.values()])
+        hr.append(fixes)
+        run = Gtk.Button(label=_t("Kjør retting"))
+        hr.append(run)
+        i.append(hr)
+        msg = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        msg.add_css_class("ks-sub")
+        i.append(msg)
+
+        def who():
+            return names[dd.get_selected()] if names else None
+
+        def bg(fn, done):
+            threading.Thread(target=lambda: (lambda r: GLib.idle_add(lambda: (done(r), False)[1]))(
+                _safe(fn)), daemon=True).start()
+
+        def _safe(fn):
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001
+                return e
+
+        def show_report(res):
+            rep.set_sensitive(True)
+            if isinstance(res, Exception) or not isinstance(res, dict) or not res.get("report"):
+                msg.set_label(f"✗ {res if isinstance(res, Exception) else 'ingen rapport'}")
+                return
+            text = FH.report_text(res["report"])
+            msg.set_label(f"✓ Rapport fra {who()} hentet")
+            dlg = Adw.AlertDialog(heading=f"Feilsøkingsrapport – {who()}")
+            tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+            tv.get_buffer().set_text(text)
+            sc = Gtk.ScrolledWindow(child=tv, min_content_height=420, min_content_width=760)
+            dlg.set_extra_child(sc)
+            dlg.add_response("kopier", _t("Kopier"))
+            dlg.add_response("ok", _t("Lukk"))
+            dlg.connect("response", lambda _d, r: r == "kopier" and self.get_display().get_clipboard().set(text))
+            dlg.present(self.get_root())
+
+        def ask_report(*_):
+            if not who():
+                return
+            rep.set_sensitive(False)
+            msg.set_label(f"Venter på at {who()} sier ja på sin PC …")
+            n = who()
+            bg(lambda: FH.request(n, "report"), show_report)
+
+        def ask_fix(*_):
+            if not who():
+                return
+            key = list(FH.FIXES)[fixes.get_selected()]
+            n = who()
+            msg.set_label(f"Ber {n} om «{FH.FIXES[key][0]}» – {n} må si ja og skrive passordet sitt …")
+            bg(lambda: FH.request(n, "fix:" + key, timeout=900),
+               lambda r: msg.set_label(("✗ " + str(r)) if isinstance(r, Exception) else
+                                       (("✓ " if r.get("ok") else "✗ ") + str(r.get("msg")))))
+        rep.connect("clicked", ask_report)
+        run.connect("clicked", ask_fix)
+        box.append(c)
+
     def _show_invite(self):
         def work():
             t = F.tailscale_self()
