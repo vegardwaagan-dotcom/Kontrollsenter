@@ -241,6 +241,9 @@ class RatbagPage:
         self.save_btn.add_css_class("suggested-action")
         self.save_btn.add_css_class("pill")
         self.save_btn.connect("clicked", self._commit)
+        self._owner = dev.get_name_owner()
+        dev.connect("notify::g-name-owner", self._owner_changed)
+        GLib.timeout_add_seconds(20, self._keepalive)
         bar.append(self.save_btn)
         hi.append(bar)
         box.append(head)
@@ -519,10 +522,46 @@ class RatbagPage:
         self._update_dirty()
 
     def _update_dirty(self):
-        dirty = any(getp(p, "IsDirty") for p in self.profiles)
+        try:
+            dirty = any(getp(p, "IsDirty") for p in self.profiles)
+        except GLib.Error:                                   # ratbagd er borte akkurat nå
+            self.dirty_lbl.set_label("Får ikke kontakt med Logitech-tjenesten (ratbagd) – prøver igjen …")
+            self.dirty_lbl.add_css_class("warning")
+            self.save_btn.set_sensitive(True)
+            return
+        self._was_dirty = dirty
         self.dirty_lbl.set_label("● Ulagrede endringer" if dirty else "Alt er lagret i enheten")
         (self.dirty_lbl.add_css_class if dirty else self.dirty_lbl.remove_css_class)("warning")
         self.save_btn.set_sensitive(dirty)
+
+    def _keepalive(self):
+        """ratbagd avslutter seg når den har vært ledig – da forsvinner ulagrede endringer. Hold den våken mens
+        siden finnes (et lite spørsmål hvert 20. sekund), og merk det hvis den likevel startet på nytt."""
+        if self.widget.get_root() is None:
+            return True
+        try:
+            getp(self.dev, "Name")
+        except GLib.Error:
+            pass
+        return True
+
+    def _owner_changed(self, *_):
+        owner = self.dev.get_name_owner()
+        if owner and getattr(self, "_owner", None) and owner != self._owner:   # ratbagd startet på nytt
+            lost = getattr(self, "_was_dirty", False)
+            GLib.timeout_add(600, lambda: (self._after_restart(lost), False)[1])
+        if owner:
+            self._owner = owner
+
+    def _after_restart(self, lost):
+        try:
+            self._build_profile()
+        except Exception:  # noqa: BLE001
+            pass
+        self._update_dirty()
+        if lost:
+            self.status(f"Logitech-tjenesten startet på nytt – ulagrede endringer gikk tapt. Gjør dem igjen og "
+                        f"trykk «Lagre til {self.kind}».")
 
     def factory_reset(self):
         errors = []
@@ -574,18 +613,25 @@ class RatbagPage:
         self._commit(None)
         return errors
 
-    def _commit(self, _b):
+    def _commit(self, _b, tries=2):
         self.save_btn.set_sensitive(False)
         self.status(f"Lagrer til {self.kind} …")
 
         def done(dev, res):
             try:
                 r = dev.call_finish(res).unpack()[0]
-                self.status(f"Lagret til {self.kind} ✓" if r == 0 else f"Lagring feilet (kode {r})")
+                self.status(f"Lagret til {self.kind} ✓" if r == 0 else f"Lagring feilet (kode {r}) – prøv igjen")
             except GLib.Error as e:
-                self.status(f"Lagring feilet: {e.message}")
-            self._update_dirty()
-            self._build_profile()
+                if tries > 1:                                   # ratbagd var i ferd med å starte på nytt: prøv igjen
+                    GLib.timeout_add(1500, lambda: (self._commit(None, tries - 1), False)[1])
+                    return
+                self.status("Fikk ikke lagret: Logitech-tjenesten (ratbagd) svarte ikke. Endringene kan ha gått "
+                            f"tapt – gjør dem igjen og trykk «Lagre til {self.kind}». ({e.message})")
+            try:
+                self._update_dirty()
+                self._build_profile()
+            except Exception:  # noqa: BLE001 – aldri en stille krasj her
+                self.save_btn.set_sensitive(True)
         self.dev.call("Commit", None, Gio.DBusCallFlags.NONE, 30000, None, done)
 
 

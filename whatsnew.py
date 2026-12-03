@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.44", "«Lagre til tastaturet» virker", [
+            "Rettet: Logitech-tjenesten (ratbagd) avslutter seg når den har vært ledig – trykket du «Lagre til "
+            "tastaturet/musen» i det øyeblikket, ble ingenting lagret og knappen sa ingenting. Nå holdes tjenesten "
+            "våken mens Logitech-siden er åpen, lagringen prøves igjen, og du får beskjed hvis endringer gikk tapt",
+            "Battle.net i Oppstart viser originalikonet",
+        ]),
     ("1.0.43", "Scenene står likt", [
             "Hjemmet › Scener: «Kjør»-knappen og merket står nederst og på samme høyde i alle kortene – før lå "
             "«Etter spillet» høyere fordi beskrivelsen er kortere",
