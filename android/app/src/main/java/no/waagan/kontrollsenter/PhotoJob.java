@@ -21,10 +21,12 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** Bildebackup: nye bilder og videoer fra telefonen legges i Felles/Bilder/Familie/<år>/<måned> på NAS-en
+/** Bildebackup: nye bilder og videoer fra telefonen legges i Felles/Bilder/<år>/<MM Måned> på NAS-en
  *  (gjennom PC-en som sist ble brukt – hjemme eller via Tailscale). Kjører hver time på wifi. */
 public class PhotoJob extends JobService {
     static final int JOB_ID = 4711, JOB_NOW = 4712;
+    static final String[] MND = {"Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September",
+            "Oktober", "November", "Desember"};
     private volatile boolean stop;
 
     static SharedPreferences p(Context c) {
@@ -100,7 +102,11 @@ public class PhotoJob extends JobService {
                 Uri u = ContentUris.withAppendedId(video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                         : MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
                 Date when = new Date(taken > 0 ? taken : added * 1000L);
-                String folder = "Bilder/Familie/" + new SimpleDateFormat("yyyy/MM", Locale.ROOT).format(when);
+                java.util.Calendar cal = java.util.Calendar.getInstance();
+                cal.setTime(when);
+                int mo = cal.get(java.util.Calendar.MONTH);
+                String folder = "Bilder/" + cal.get(java.util.Calendar.YEAR) + "/" + String.format(Locale.ROOT, "%02d", mo + 1)
+                        + " " + MND[mo];                   // samme tidslinje som de sorterte bildene på NAS-en
                 try (InputStream in = c.getContentResolver().openInputStream(u)) {
                     if (in == null || size <= 0) continue;
                     String url = base + "/api/nas/upload?share=Felles&mkdirs=1&path=" + URLEncoder.encode(folder, "UTF-8")

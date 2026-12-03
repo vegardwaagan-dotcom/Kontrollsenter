@@ -77,11 +77,11 @@
       });
     },
     async bilder(sti) {
-      sti = typeof sti === "string" ? sti : "Bilder/Familie";
+      sti = typeof sti === "string" ? sti : "Bilder";
       let ctl = "";
       if (window.KS && KS.photoBackup) {
         let st = {}; try { st = JSON.parse(KS.photoStatus()); } catch (e) {}
-        ctl = `<div class="card"><b>📤 Bildebackup fra denne telefonen</b><p class="small">${st.on ? "● På – nye bilder og videoer sendes til Felles/Bilder/Familie/År/Måned på wifi (hver time)" : "○ Av"}${st.count ? " · " + st.count + " sendt" : ""}${st.msg ? " · " + esc3(st.msg) : ""}</p>` +
+        ctl = `<div class="card"><b>📤 Bildebackup fra denne telefonen</b><p class="small">${st.on ? "● På – nye bilder og videoer sendes til Felles/Bilder/År/Måned på wifi (hver time)" : "○ Av"}${st.count ? " · " + st.count + " sendt" : ""}${st.msg ? " · " + esc3(st.msg) : ""}</p>` +
           (st.on ? '<button class="soft small" data-fb="av">Slå av</button>' : '<button class="primary small" data-fb="nye">Slå på (nye bilder)</button><button class="soft small" data-fb="alle">Slå på og send alle</button>') + "</div>";
       }
       let r; try { r = await api("/api/nas/list?share=Felles&path=" + encodeURIComponent(sti), undefined, 60000); }
@@ -90,7 +90,7 @@
       const dirs = items.filter((x) => x.dir), pics = items.filter((x) => !x.dir && /\.(jpe?g|png|webp|heic|gif)$/i.test(x.name));
       const vids = items.filter((x) => !x.dir && /\.(mp4|mov|mkv|3gp|webm)$/i.test(x.name));
       const file = (n) => `/api/nas/file?share=Felles&path=${encodeURIComponent(sti + "/" + n)}&k=${encodeURIComponent(token)}`;
-      body().innerHTML = ctl + `<p class="dim">📁 ${esc3(sti)}</p>` + (sti !== "Bilder/Familie" ? '<button class="soft small" id="nf-up">‹ Opp</button>' : "") +
+      body().innerHTML = ctl + `<p class="dim">📁 ${esc3(sti)}</p>` + (sti !== "Bilder" ? '<button class="soft small" id="nf-up">‹ Opp</button>' : "") +
         dirs.sort((a, b) => b.name.localeCompare(a.name)).map((d) => `<button class="soft small" data-d="${esc3(d.name)}">📁 ${esc3(d.name)}</button>`).join(" ") +
         '<div class="nf-grid">' + pics.slice(0, 120).map((p) => `<a href="${file(p.name)}" target="_blank"><img loading="lazy" class="nf-pic" src="${file(p.name)}" alt=""></a>`).join("") +
         vids.slice(0, 40).map((v) => `<a href="${file(v.name)}" target="_blank" class="nf-noimg">▶</a>`).join("") + "</div>" +

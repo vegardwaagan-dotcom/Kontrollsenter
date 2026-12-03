@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.40", "Bildene sortert etter år og måned", [
+            "NAS: Google Foto-eksporten og løse bilder/videoer sorteres til Felles/Bilder/<år>/<MM Måned> med riktig "
+            "dato, albumene som lenker i Bilder/Album (ingen ekstra plass), og dubletter hoppes over",
+            "Android: bildebackupen fra telefonen legger bildene i den samme tidslinjen (Felles/Bilder/<år>/<MM Måned>)",
+            "Mobilen › NAS-funksjoner › Bilder starter i Felles/Bilder",
+        ]),
     ("1.0.39", "Dashbord-modus på mobilen: synlig vei ut og ringer som passer", [
             "Mobilen: i dashbord-modus (nettbrett på veggen) var fanelinja og toppen skjult uten synlig vei ut – nå er "
             "det en «✕ Avslutt dashbord»-knapp i hjørnet (dobbelttrykk virker også med fingeren)",

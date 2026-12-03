@@ -20,6 +20,7 @@ Kommandoer (svarer med JSON):
   varsler                hendelser til Kontrollsenter (SMART o.l.) – tømmes når de er lest
 """
 import datetime
+import glob
 import hashlib
 import json
 import os
@@ -918,6 +919,313 @@ def takeout_ut(zpath):
     return {"pakket_ut": n, "fantes": skipped}
 
 
+# ------------------------------------------------------------------ rydd bilder: Takeout + løse filer -> Bilder/<år>/<MM Måned>
+BILDER = FELLES + "/Bilder"
+BRSTAT = VAR + "/bilder-rydd.json"
+BRLOG = VAR + "/bilder-rydd.log"
+MND = ["Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
+       "Desember"]
+MEDIA = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".gif", ".webp", ".dng", ".raw", ".cr2", ".nef", ".arw", ".tif",
+         ".tiff", ".bmp", ".mp4", ".mov", ".m4v", ".avi", ".mkv", ".3gp", ".mts", ".webm"}
+_YEARDIR = re.compile(r"^(Bilder fra|Photos from) \d{4}$")
+
+
+def _month_dir(ts):
+    if not ts:
+        return BILDER + "/Ukjent dato"
+    t = time.localtime(ts)
+    return f"{BILDER}/{t.tm_year}/{t.tm_mon:02d} {MND[t.tm_mon - 1]}"
+
+
+def _ok_ts(ts):
+    return bool(ts) and 631152000 <= ts <= time.time() + 86400 * 2          # 1990 … i dag
+
+
+def _ts_from_name(name):
+    m = re.search(r"(?<!\d)(19[9]\d|20[0-3]\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])"
+                  r"(?:[-_ T.]?([01]\d|2[0-3])[-_.]?([0-5]\d)[-_.]?([0-5]\d))?", name)
+    if not m:
+        return None
+    y, mo, d, hh, mi, ss = (int(x) if x else 12 if i == 3 else 0 for i, x in enumerate(m.groups()))
+    try:
+        return int(time.mktime((y, mo, d, hh, mi, ss, 0, 0, -1)))
+    except (OverflowError, ValueError):
+        return None
+
+
+def _ts_from_bytes(head, tail=b""):
+    """EXIF-dato (bilder) eller mvhd-tid (mp4/mov) fra starten/slutten av fila."""
+    m = re.search(rb"(19[9]\d|20[0-3]\d):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)", head[:262144])
+    if m:
+        try:
+            ts = int(time.mktime(tuple(int(x) for x in m.groups()) + (0, 0, -1)))
+            if _ok_ts(ts):
+                return ts
+        except (OverflowError, ValueError):
+            pass
+    for buf in (head, tail):
+        i = buf.find(b"mvhd")
+        if i >= 0 and len(buf) > i + 20:
+            ver = buf[i + 4]
+            raw = int.from_bytes(buf[i + 8:i + 16], "big") if ver == 1 else int.from_bytes(buf[i + 8:i + 12], "big")
+            ts = raw - 2082844800                                   # sekunder fra 1904
+            if _ok_ts(ts):
+                return ts
+    return None
+
+
+def _qhash(read_head_tail):
+    import hashlib
+    h, t = read_head_tail()
+    return hashlib.sha1(h[:262144] + t[-262144:]).hexdigest()
+
+
+class _Dedup:
+    """Finner like filer: samme størrelse + samme start og slutt (hash beregnes bare når størrelsen er lik)."""
+    def __init__(self):
+        self.by_size = {}                                           # størrelse -> [(sti, hash|None)]
+        for dp, _d, fs in os.walk(BILDER):
+            if "/Album" in dp:
+                continue
+            for f in fs:
+                p = os.path.join(dp, f)
+                try:
+                    self.by_size.setdefault(os.path.getsize(p), []).append([p, None])
+                except OSError:
+                    pass
+
+    def _file_ht(self, p):
+        def rd():
+            with open(p, "rb") as f:
+                h = f.read(262144)
+                f.seek(max(0, os.path.getsize(p) - 262144))
+                return h, f.read()
+        return rd
+
+    def find(self, size, ht):
+        cand = self.by_size.get(size)
+        if not cand:
+            return None
+        hv = _qhash(ht)
+        for c in cand:
+            if c[1] is None:
+                c[1] = _qhash(self._file_ht(c[0]))
+            if c[1] == hv:
+                return c[0]
+        return None
+
+    def add(self, size, p):
+        self.by_size.setdefault(size, []).append([p, None])
+
+
+def _free_name(d, name):
+    base, ext = os.path.splitext(name)
+    p, n = os.path.join(d, name), 2
+    while os.path.exists(p):
+        p = os.path.join(d, f"{base} ({n}){ext}")
+        n += 1
+    return p
+
+
+def _json_index(zips):
+    """Alle Google-metadatafilene i alle zip-ene: (mappe, navn) -> tidspunkt (bildet og json kan ligge i ulike zip-er)."""
+    import zipfile
+    idx = {}
+    for zp in zips:
+        with zipfile.ZipFile(zp) as z:
+            for i in z.infolist():
+                if not i.filename.endswith(".json") or i.file_size > 200000:
+                    continue
+                try:
+                    j = json.loads(z.read(i).decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                ts = (j.get("photoTakenTime") or j.get("creationTime") or {}).get("timestamp")
+                if not ts:
+                    continue
+                d, _s, jn = i.filename.rpartition("/")
+                base = jn[:-5]
+                m = re.match(r"(.*?)(\.supp[a-z\-]*)?(\(\d+\))?$", base)
+                stem, dup = m.group(1), m.group(3) or ""
+                if dup:
+                    b2, e2 = os.path.splitext(stem)
+                    stem = b2 + dup + e2
+                idx[(d, stem)] = int(ts)
+                if j.get("title"):
+                    idx.setdefault((d, j["title"]), int(ts))
+    return idx
+
+
+def _zip_ts(idx, d, name):
+    for key in (name, re.sub(r"-(redigert|edited|bearbeitet)(?=\.\w+$)", "", name)):
+        if (d, key) in idx:
+            return idx[(d, key)]
+    for n in range(len(name) - 1, 30, -1):                             # Google kutter lange navn
+        if (d, name[:n]) in idx:
+            return idx[(d, name[:n])]
+    return None
+
+
+def bilder_rydd():
+    """Pakk ut Google Foto (Takeout-zip i Felles/Backup) og løse bilder/videoer der til Bilder/<år>/<MM Måned>, med
+    album som lenker i Bilder/Album/<navn>. Ingen dubletter. Zip-ene flyttes til Backup/Google Takeout-arkiv."""
+    import zipfile
+    src = FELLES + "/Backup"
+    zips = sorted(glob.glob(src + "/takeout-*.zip"))
+    loose = [os.path.join(src, f) for f in sorted(os.listdir(src))
+             if os.path.isfile(os.path.join(src, f)) and os.path.splitext(f)[1].lower() in MEDIA]
+    st = {"start": time.time(), "kjorer": True, "fase": "leser datoer", "ferdig": 0, "totalt": 0, "kopiert": 0,
+          "dubletter": 0, "album": 0, "ukjent_dato": 0, "feil": []}
+    write(BRSTAT, json.dumps(st))
+    log = open(BRLOG, "a", encoding="utf-8")
+    log.write(f"=== {time.strftime('%Y-%m-%d %H:%M')} start\n")
+    idx = _json_index(zips)
+    dd = _Dedup()
+    entries = []                                                       # (zip, info) – årsmapper først, så album
+    for zp in zips:
+        with zipfile.ZipFile(zp) as z:
+            for i in z.infolist():
+                parts = i.filename.split("/")
+                if i.is_dir() or len(parts) < 4 or os.path.splitext(i.filename)[1].lower() not in MEDIA:
+                    continue
+                entries.append((zp, i.filename, i.file_size, parts[2], parts[-1]))
+    entries.sort(key=lambda e: (not _YEARDIR.match(e[3]), e[0]))
+    st.update(totalt=len(entries) + len(loose), fase="sorterer")
+    placed = {}                                                        # (størrelse, navn) -> sti (rask vei for albumkopier)
+    cur = [None, None]
+
+    def zf(zp):
+        if cur[0] != zp:
+            if cur[1]:
+                cur[1].close()
+            cur[:] = [zp, zipfile.ZipFile(zp)]
+        return cur[1]
+
+    def link_album(album, target):
+        album = album.strip() or "Uten navn"
+        d = f"{BILDER}/Album/{album}"
+        os.makedirs(d, exist_ok=True)
+        dest = os.path.join(d, os.path.basename(target))
+        if not os.path.exists(dest):
+            try:
+                os.link(target, dest)
+                st["album"] += 1
+            except OSError:
+                pass
+
+    for zp, name, size, folder, base in entries:
+        try:
+            z = zf(zp)
+            info = z.getinfo(name)
+            d = name.rpartition("/")[0]
+
+            def ht(z=z, info=info):
+                with z.open(info) as f:
+                    h = f.read(262144)
+                    if info.file_size <= 524288:
+                        rest = f.read()
+                        return h, (h + rest)[-262144:]
+                    if info.compress_type == zipfile.ZIP_STORED:
+                        f.seek(info.file_size - 262144)
+                        return h, f.read()
+                    tail = b""
+                    while True:
+                        b = f.read(1 << 20)
+                        if not b:
+                            break
+                        tail = (tail + b)[-262144:]
+                    return h, tail
+            target = placed.get((size, base)) or dd.find(size, ht)
+            if target:
+                st["dubletter"] += 1
+            else:
+                ts = _zip_ts(idx, d, base) or _ts_from_name(base)
+                if not _ok_ts(ts):
+                    h, t = ht() if size <= 64 << 20 or info.compress_type == zipfile.ZIP_STORED else (ht()[0], b"")
+                    ts = _ts_from_bytes(h, t)
+                ts = ts if _ok_ts(ts) else None
+                if not ts:
+                    st["ukjent_dato"] += 1
+                md = _month_dir(ts)
+                os.makedirs(md, exist_ok=True)
+                target = _free_name(md, base)
+                with z.open(info) as s_, open(target + ".ks-tmp", "wb") as o_:
+                    shutil.copyfileobj(s_, o_, 1 << 20)
+                os.replace(target + ".ks-tmp", target)
+                os.chmod(target, 0o666)
+                if ts:
+                    os.utime(target, (ts, ts))
+                dd.add(size, target)
+                st["kopiert"] += 1
+                log.write(f"{zp}::{name} -> {target}\n")
+            placed[(size, base)] = target
+            if not _YEARDIR.match(folder):
+                link_album(folder, target)
+        except Exception as ex:  # noqa: BLE001 – én fil skal ikke stoppe resten
+            st["feil"].append(f"{base}: {ex}"[:200])
+        st["ferdig"] += 1
+        if st["ferdig"] % 25 == 0:
+            write(BRSTAT, json.dumps(st, ensure_ascii=False))
+    if cur[1]:
+        cur[1].close()
+    for p in loose:                                                    # løse bilder/videoer i Backup: flytt inn
+        try:
+            size, base = os.path.getsize(p), os.path.basename(p)
+            def ht(p=p):
+                with open(p, "rb") as f:
+                    h = f.read(262144)
+                    f.seek(max(0, os.path.getsize(p) - 1048576))
+                    return h, f.read()
+            if dd.find(size, ht):
+                st["dubletter"] += 1
+                log.write(f"{p} er en dublett – ligger igjen i Backup\n")
+            else:
+                ts = _ts_from_name(base)
+                if not _ok_ts(ts):
+                    h, t = ht()
+                    ts = _ts_from_bytes(h, t)
+                ts = ts if _ok_ts(ts) else None
+                if not ts:
+                    st["ukjent_dato"] += 1
+                md = _month_dir(ts)
+                os.makedirs(md, exist_ok=True)
+                target = _free_name(md, re.sub(r"-\d{3}(?=\.\w+$)", "", base))   # «-019» fra nedlastingen bort
+                shutil.move(p, target)
+                os.chmod(target, 0o666)
+                if ts:
+                    os.utime(target, (ts, ts))
+                st["kopiert"] += 1
+                log.write(f"{p} -> {target}\n")
+        except Exception as ex:  # noqa: BLE001
+            st["feil"].append(f"{os.path.basename(p)}: {ex}"[:200])
+        st["ferdig"] += 1
+    st["fase"] = "rydder"
+    arkiv = src + "/Google Takeout-arkiv"
+    os.makedirs(arkiv, exist_ok=True)
+    for zp in zips:
+        shutil.move(zp, os.path.join(arkiv, os.path.basename(zp)))
+    for f in os.listdir(src):                                          # programmer hører hjemme i Programmer
+        if f.lower().endswith((".zip", ".exe", ".msi")) and os.path.isfile(os.path.join(src, f)):
+            os.makedirs(FELLES + "/Programmer/Windows", exist_ok=True)
+            shutil.move(os.path.join(src, f), _free_name(FELLES + "/Programmer/Windows", f))
+    fam = BILDER + "/Familie"
+    if os.path.isdir(fam) and not os.listdir(fam):
+        os.rmdir(fam)
+    for dp, dns, _f in os.walk(BILDER):
+        for dn in dns:
+            try:
+                os.chmod(os.path.join(dp, dn), 0o777)
+            except OSError:
+                pass
+    st.update(kjorer=False, slutt=time.time(), fase="ferdig")
+    write(BRSTAT, json.dumps(st, ensure_ascii=False))
+    log.write(f"=== ferdig: {st['kopiert']} lagt inn, {st['dubletter']} dubletter, {st['album']} albumlenker\n")
+    log.close()
+    event("bilder", f"Bildene er sortert: {st['kopiert']} bilder/videoer i Felles/Bilder (år og måned), "
+                    f"{st['dubletter']} dubletter hoppet over")
+    return st
+
+
 def takeout_alle():
     """Pakk ut alle zip-filene som ligger klare (kjøres i bakgrunnen med lav prioritet)."""
     st = {"start": time.time(), "kjorer": True, "filer": 0, "fantes": 0, "zip": 0, "feil": []}
@@ -1277,6 +1585,17 @@ def main(a):
         os.makedirs(TAKEOUT, exist_ok=True)
         os.chmod(TAKEOUT, 0o777)
         return out({"mappe": TAKEOUT})
+    if cmd == "bilder-rydd-start":
+        sh(["systemd-run", "--unit=ks-bilder-rydd", "--collect", "-p", "Nice=15", "-p", "IOSchedulingClass=idle",
+            "/usr/local/sbin/ks-nas", "bilder-rydd"])
+        return out({"ok": True})
+    if cmd == "bilder-rydd":
+        return out(bilder_rydd())
+    if cmd == "bilder-rydd-status":
+        try:
+            return out(json.load(open(BRSTAT)))
+        except (OSError, ValueError):
+            return out({})
     if cmd == "takeout-start":
         sh(["systemd-run", "--unit=ks-takeout", "--collect", "-p", "Nice=15", "-p", "IOSchedulingClass=idle",
             "/usr/local/sbin/ks-nas", "takeout-alle"])
