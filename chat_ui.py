@@ -290,8 +290,7 @@ class ChatPage(Gtk.Box):
                              self._call_do(CV.call_answer), True)
         self.call_ans.add_css_class("ks-callgreen")
         self.callbar.append(self.call_ans)
-        hang = _btn("Avvis / legg på", lambda *_: (__import__("chatcall").decline(self._inc), self._bars())
-                    if self._inc else self._call_do(CV.call_end))
+        hang = _btn("Avvis / legg på", lambda *_: self._hang_bar())
         hang.add_css_class("ks-hangup")
         self.callbar.append(hang)
         right.append(self.callbar)
@@ -391,7 +390,7 @@ class ChatPage(Gtk.Box):
         import chatvc
         chatvc.on_change(self._vc_changed)
         __import__("chatcall").on_change(lambda: (self._bars(), self.view == "direct" and self._channels()))
-        GLib.timeout_add_seconds(2, lambda: (self.get_mapped() and self._bars(), True)[1])
+        GLib.timeout_add_seconds(1, lambda: (self.get_mapped() and self._bars(), True)[1])   # klokka i samtalen
         CS.on_change(lambda _sid: self._bars())
 
     def _children(self):
@@ -1503,6 +1502,20 @@ class ChatPage(Gtk.Box):
         for c, on in (("ks-hangup", live), ("ks-hangup-idle", not live)):
             (self.hang_btn.add_css_class if on else self.hang_btn.remove_css_class)(c)
 
+    def _hang_bar(self):
+        """Den røde knappen i samtalelinja: avvis det som ringer, ellers legg på samtalen du er i."""
+        import chatcall
+        import chatvc
+        if self._inc:
+            chatcall.decline(self._inc)
+            self._bars()
+            return
+        cur = chatvc.current()
+        if cur and (CS.get(cur[0]) or {}).get("hidden"):
+            self._call_do(lambda: chatcall.forget(cur[0]))
+        else:
+            self._call_do(CV.call_end)
+
     def _bars(self):
         import phonecam
         live = phonecam.live()
@@ -1511,12 +1524,31 @@ class ChatPage(Gtk.Box):
             self.phone_lab.set_label(phonecam.status())
         st = CV.call_state()
         import chatcall
+        import chatvc
         inc = chatcall.incoming()
         self._inc = inc[0][0] if inc else None
-        self.callbar.set_visible(bool(st) or bool(inc))
+        cur = chatvc.current()
+        in_call = bool(cur and (CS.get(cur[0]) or {}).get("hidden"))      # samtale (📞) – ikke en vanlig talekanal
+        self.callbar.set_visible(bool(st) or bool(inc) or in_call)
+        if chatcall._LAST_MSG["text"]:                                   # «Ingen svarte» / «X avviste samtalen»
+            self.status.set_label("📵 " + chatcall._LAST_MSG["text"])
+            chatcall._LAST_MSG["text"] = ""
         if inc:
             self.call_lab.set_label(f"📞 {inc[0][1]} ringer deg")
             self.call_ans.set_visible(True)
+        elif in_call:
+            ring = next((o for o in chatcall.outgoing() if o[0] == cur[0]), None)
+            ps = chatvc.peer_status()
+            names = ", ".join(p["name"] for p in ps["peers"]) or ""
+            if ring:
+                self.call_lab.set_label(f"📞 Ringer {', '.join(ring[1])} … {ring[2] // 60}:{ring[2] % 60:02d}")
+            else:
+                sec = int(time.time() - (ps.get("since") or time.time()))
+                ok = all(p["i_hear"] and p["hears_me"] is not False for p in ps["peers"]) if ps["peers"] else False
+                self.call_lab.set_label(f"🔊 I samtale{' med ' + names if names else ''} · {sec // 60}:{sec % 60:02d}"
+                                        + ("  ·  lyd begge veier ✓" if ok else "  ·  sjekk lyden i talelinja" if names
+                                           else "  ·  venter på de andre"))
+            self.call_ans.set_visible(False)
         elif st:
             self.call_lab.set_label(st)
             self.call_ans.set_visible(bool(CV._CALL.get("incoming")))

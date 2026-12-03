@@ -13,6 +13,16 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.47", "Samtaler i chatten: raskere, ryddigere og med lyd", [
+            "Det ringer med en gang: ringemeldingene sendes samtidig til alle, før lyden startes",
+            "Ingen gjentatt ringing: samme samtale ringer bare én gang (før kunne den ringe mange ganger fra køen), og "
+            "det slutter å ringe hos de andre når du legger på. Svarer ingen innen et minutt: «Ingen svarte»",
+            "Tydelig hvor du er: øverst i chatten står «Ringer Runar … 0:12» eller «I samtale med Runar · 2:13» med rød "
+            "Legg på. Talelinja viser hver deltaker med «du hører ✓/✗» og «hører deg ✓/✗», og en mikrofonmåler",
+            "Lyden: brannmuren åpnes for taleportene (27160–27189) når du går inn i en samtale (Linux og Windows), "
+            "og du får beskjed om hva som er galt hvis lyden ikke kommer fram",
+            "Windows kan nå være med i samtaler: lydstøtten (GStreamer) installeres når den trengs",
+        ]),
     ("1.0.46", "Windows: mye mindre hakking", [
             "Rettet: skjermkortet (NVIDIA) ble lest i vindustråden hvert sekund. På bærbare med to skjermkort sover "
             "NVIDIA-kortet, og hver avlesning vekket det – vinduet sto stille opptil 1,4 s om gangen (415 hakk i "

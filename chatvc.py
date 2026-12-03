@@ -38,6 +38,9 @@ _S = {"sid": None, "ch": None, "mute": False, "deaf": False, "cam": False, "pipe
       "aport": 0, "vport": 0, "hport": 0, "peers": set(), "vcodec": "vp8", "vmode": ""}
 _FRAMES = {}             # mid («me» for meg selv) -> (bytes, w, h, stride, t)
 _SPEAK = {}              # mid -> sist hørt over terskelen
+_HEARD = {}              # mid -> sist det kom lyd (pakker) fra dem – «du hører X»
+_MIC = {"rms": -100.0, "t": 0.0}   # mitt eget mikrofonnivå
+_FW = {"asked": False, "msg": ""}
 _LISTENERS = []
 _LOCK = threading.RLock()
 _GST = {"ok": None}
@@ -109,6 +112,47 @@ def devices():
             "camera": [("", "Første kamera")] + cams + [("phone", "📱 Mobilkamera (Android-appen)")]}
 
 
+def _mic_el(c):
+    """Mikrofonen: PulseAudio/PipeWire på Linux, Windows-lyd (WASAPI) på Windows."""
+    if IS_WIN:
+        F = _GST["Gst"].ElementFactory
+        return "wasapisrc" if F.find("wasapisrc") else "autoaudiosrc"
+    return "pulsesrc" + (f' device="{c["mic"]}"' if c.get("mic") else "")
+
+
+def _speaker_el(c):
+    if IS_WIN:
+        F = _GST["Gst"].ElementFactory
+        return "wasapisink" if F.find("wasapisink") else "autoaudiosink"
+    return "pulsesink" + (f' device="{c["speaker"]}"' if c.get("speaker") else "")
+
+
+WIN_GST = ("mingw-w64-ucrt-x86_64-gstreamer mingw-w64-ucrt-x86_64-gst-plugins-base "
+           "mingw-w64-ucrt-x86_64-gst-plugins-good mingw-w64-ucrt-x86_64-gst-plugins-bad")
+
+
+def win_install_gst():
+    """Windows: installer lydstøtten (GStreamer) i MSYS2 – én administrator-forespørsel. Kjører i bakgrunnen."""
+    if not IS_WIN or _GST.get("installing"):
+        return
+    _GST["installing"] = True
+
+    def work():
+        try:
+            root = os.path.dirname(os.path.dirname(os.path.dirname(sys.executable)))   # …\msys64\ucrt64\bin\
+            bash = os.path.join(root, "usr", "bin", "bash.exe")
+            cmd = (f"Start-Process -Verb RunAs -Wait -WindowStyle Hidden -FilePath '{bash}' -ArgumentList "
+                   f"'-lc \"pacman -S --needed --noconfirm {WIN_GST}\"'")
+            subprocess.run(["powershell", "-NoProfile", "-Command", cmd], timeout=1800,
+                           creationflags=0x08000000)
+            _S["error"] = "Lydstøtten er installert – start Kontrollsenter på nytt for å ringe"
+        except Exception as e:  # noqa: BLE001
+            _S["error"] = f"Kunne ikke installere lydstøtten: {e}"
+        _GST["installing"] = False
+        _fire("error")
+    threading.Thread(target=work, daemon=True).start()
+
+
 def gst_ok():
     if _GST["ok"] is None:
         try:
@@ -118,7 +162,10 @@ def gst_ok():
             Gst.init(None)
             need = ("opusenc", "opusdec", "rtpopuspay", "rtpopusdepay", "rtpssrcdemux", "multiudpsink", "level",
                     "vp8enc", "vp8dec", "rtpvp8pay", "rtpvp8depay", "appsink")
-            _GST["ok"] = not IS_WIN and all(Gst.ElementFactory.find(e) for e in need)
+            ok = all(Gst.ElementFactory.find(e) for e in need)
+            if IS_WIN:                                       # Windows: trenger Windows-lyd i GStreamer
+                ok = ok and any(Gst.ElementFactory.find(e) for e in ("wasapisrc", "autoaudiosrc"))
+            _GST["ok"] = ok
             _GST["Gst"] = Gst
         except (ImportError, ValueError):
             _GST["ok"] = False
@@ -127,7 +174,9 @@ def gst_ok():
 
 def why_not():
     if IS_WIN:
-        return "Talekanaler virker foreløpig bare på Linux – på Windows kan du bruke walkie-talkie eller Discord"
+        win_install_gst()
+        return ("Lydstøtten for samtaler mangler på denne PC-en – den installeres nå (godkjenn administrator-"
+                "spørsmålet), og så starter du Kontrollsenter på nytt")
     return "GStreamer-tilleggene for lyd/bilde mangler (gst-plugins-good/-bad)"
 
 
@@ -195,7 +244,7 @@ def frames():
 # --------------------------------------------------------------------------
 def _send_audio_desc(c):
     src = ("audiotestsrc is-live=true wave=sine freq=440 volume=0.3" if TEST else
-           "pulsesrc" + (f' device="{c["mic"]}"' if c["mic"] else ""))
+           _mic_el(c))
     dsp = ""
     if (c["noise"] or c["agc"]) and _GST["Gst"].ElementFactory.find("webrtcdsp") and not TEST:
         dsp = (f"webrtcdsp echo-cancel=false noise-suppression={str(bool(c['noise'])).lower()} "
@@ -389,6 +438,13 @@ def _bus(pipe, name):
                 return
             who = "me" if name == "send-a" else m.src.get_name().split("_", 1)[-1]
             who = _ssrc_owner(who) if who != "me" else "me"
+            if who == "me":
+                _MIC.update(rms=rms, t=time.time())
+            elif who:
+                first = time.time() - _HEARD.get(who, 0) > 6
+                _HEARD[who] = time.time()                      # lyd kommer fram fra denne deltakeren
+                if first:
+                    _fire("roster")
             if who == "me":
                 c = cfg()
                 gate = c["vad"] and rms < c["vad_level"]
@@ -605,7 +661,7 @@ def _recv_audio_pipe(port):
     c = cfg()
 
     def new_pad(_d, ssrc, pad):
-        sink = "fakesink sync=false" if TEST else ("pulsesink" + (f' device="{c["speaker"]}"' if c["speaker"] else ""))
+        sink = "fakesink sync=false" if TEST else _speaker_el(c)
         b = Gst.parse_bin_from_description(
             f"rtpjitterbuffer latency=80 ! rtpopusdepay ! opusdec plc=true ! audioconvert ! audioresample ! "
             f"level name=lv_{ssrc} interval=100000000 post-messages=true ! volume name=pv_{ssrc} ! {sink}", True)
@@ -716,7 +772,7 @@ def play_test():
         return
     Gst = _GST["Gst"]
     c = cfg()
-    sink = "fakesink" if TEST else "pulsesink" + (f' device="{c["speaker"]}"' if c["speaker"] else "")
+    sink = "fakesink" if TEST else _speaker_el(c)
     p = Gst.parse_launch(f"audiotestsrc num-buffers=60 freq=660 volume={0.25 * c['out_vol'] / 100} ! audioconvert ! "
                          f"audioresample ! {sink}")
     p.set_state(Gst.State.PLAYING)
@@ -735,8 +791,13 @@ def _stop(name):
 # --------------------------------------------------------------------------
 # Inn og ut av kanalen
 # --------------------------------------------------------------------------
+def heard_ids(window=6):
+    now = time.time()
+    return [mid for mid, t in _HEARD.items() if now - t < window]
+
+
 def _payload(op):
-    return {"type": "vc", "op": op, "ch": _S["ch"], "aport": _S["aport"], "vport": _S["vport"],
+    return {"type": "vc", "op": op, "ch": _S["ch"], "aport": _S["aport"], "vport": _S["vport"], "hear": heard_ids(),
             "hport": _S["hport"], "vcodec": _S["vcodec"], "vmode": _S["vmode"] if _S["cam"] else "",
             "assrc": _S["assrc"], "vssrc": _S["vssrc"], "cam": _S["cam"], "mute": _S["mute"], "deaf": _S["deaf"]}
 
@@ -793,8 +854,54 @@ def join(sid, ch):
     _fanout(srv, _payload("join"))
     _heartbeat()
     ov_sync()
+    threading.Thread(target=_ensure_firewall, daemon=True).start()
     _fire()
     return f"Du er i 🔊 {chan['name']}"
+
+
+def _ensure_firewall():
+    """Lyden kommer som UDP på 27160–27189: åpne brannmuren for hjemmenettet og Tailscale (én gang per økt)."""
+    if _FW["asked"]:
+        return
+    _FW["asked"] = True
+    try:
+        if IS_WIN:
+            name = "Kontrollsenter-tale-og-video"            # uten mellomrom – slipper sitering gjennom PowerShell
+            r = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={name}"],
+                               capture_output=True, text=True, creationflags=0x08000000, timeout=20)
+            if r.returncode != 0:
+                rule = (f"advfirewall firewall add rule name={name} dir=in action=allow protocol=UDP "
+                        f"localport=27160-27189 remoteip=LocalSubnet,100.64.0.0/10")
+                subprocess.run(["powershell", "-NoProfile", "-Command",
+                                f"Start-Process netsh -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '{rule}'"],
+                               timeout=300, creationflags=0x08000000)
+                _FW["msg"] = "Brannmuren slipper nå inn lyden i samtaler"
+        else:
+            import firewall
+            if not firewall.ports_open(["27160-27189/udp"]):
+                _FW["msg"] = firewall.open_ports(["27160-27189/udp"], "lyd og video i chatten")
+    except Exception as e:  # noqa: BLE001
+        _FW["msg"] = f"Brannmuren stenger kanskje for lyden: {e}"
+    _fire("roster")
+
+
+def peer_status():
+    """Til samtalelinja: [{mid, name, i_hear, hears_me, speaking, mute}] for den jeg er i, pluss mitt mikrofonnivå."""
+    import chatsrv
+    me = chatsrv.me()["id"]
+    now = time.time()
+    out = []
+    with _LOCK:
+        for mid, v in (_ROSTER.get((_S["sid"], _S["ch"])) or {}).items():
+            if mid == me or now - v.get("t", 0) > 45:
+                continue
+            joined = now - _S.get("joined", now)
+            out.append({"mid": mid, "name": v.get("name", "?"), "i_hear": now - _HEARD.get(mid, 0) < 6,
+                        "hears_me": None if v.get("hear") is None else me in v["hear"],   # None: eldre versjon
+                        "speaking": now - _SPEAK.get(mid, 0) < 0.8,
+                        "mute": v.get("mute"), "waited": joined})
+    return {"peers": out, "mic": _MIC["rms"] if now - _MIC["t"] < 2 else None, "muted": _S["mute"],
+            "since": _S.get("joined"), "firewall": _FW["msg"], "error": _S.get("error")}
 
 
 def leave():
@@ -880,7 +987,7 @@ def _heartbeat():
     def loop(token):
         import chatsrv
         while _S["sid"] and _S.get("hb") == token:
-            time.sleep(15)
+            time.sleep(5 if time.time() - _S.get("joined", 0) < 60 else 15)   # raskt i starten: lydstatus vises fort
             if not _S["sid"] or _S.get("hb") != token:
                 return
             if idle_check():
@@ -960,6 +1067,7 @@ def on_event(srv, sender, ev, src_ip):
                  "vport": int(ev.get("vport") or 0), "hport": int(ev.get("hport") or 0),
                  "vmode": str(ev.get("vmode") or "")[:12], "assrc": ev.get("assrc"), "vssrc": ev.get("vssrc"),
                  "cam": bool(ev.get("cam")), "mute": bool(ev.get("mute")), "deaf": bool(ev.get("deaf")),
+                 "hear": ([str(x) for x in ev["hear"]][:32] if isinstance(ev.get("hear"), list) else None),
                  "t": time.time()}
             r[mid] = v
             if not v["cam"]:
@@ -986,8 +1094,8 @@ def mic_test(on, hear=False, cb=None):
         return
     c = cfg()
     src = ("audiotestsrc is-live=true wave=sine volume=0.3" if TEST else
-           "pulsesrc" + (f' device="{c["mic"]}"' if c["mic"] else ""))
-    sink = ("pulsesink" + (f' device="{c["speaker"]}"' if c["speaker"] else "")) if hear and not TEST else \
+           _mic_el(c))
+    sink = _speaker_el(c) if hear and not TEST else \
         "fakesink sync=false"
     p = Gst.parse_launch(f"{src} ! audioconvert ! volume volume={c['mic_vol'] / 100} ! "
                          f"level interval=100000000 post-messages=true ! {sink}")

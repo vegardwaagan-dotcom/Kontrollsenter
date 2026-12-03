@@ -9,6 +9,8 @@ import threading
 import time
 
 _IN = {}                       # call_id -> {"from", "room", "invite", "t"} – samtaler som ringer hos meg nå
+_DONE = {}                     # call_id -> tid: besvart, avvist, avsluttet eller utløpt (ringer aldri igjen)
+_OUT = {}                      # call_id -> {"to": [navn], "t"} – samtaler jeg ringer, til noen svarer
 _LISTENERS = []
 RING_SECONDS = 60
 
@@ -49,17 +51,70 @@ def call(rooms):
     srv = chatsrv.create(title, "📞", hidden=True)
     ch = _voice_channel(srv)
     link = chatsrv.make_invite(srv["id"], uses=0, hours=12)
-    chatvc.join(srv["id"], ch["id"])
-    sent = []
-    for r in rooms:
+    _OUT[srv["id"]] = {"to": names, "rooms": rooms, "t": time.time()}
+
+    def ring(r):                                   # alle samtidig, og før lyden startes – det ringer med en gang
         try:
             chat.send(r, "📞 Ringer deg – trykk «Svar» for å bli med", extra={"kind": "call", "invite": link,
                                                                               "call_id": srv["id"]})
-            sent.append(r[2:])
         except Exception:  # noqa: BLE001
             pass
+    for r in rooms:
+        threading.Thread(target=ring, args=(r,), daemon=True).start()
+    chatvc.join(srv["id"], ch["id"])
+    threading.Thread(target=_no_answer, args=(srv["id"], ch["id"]), daemon=True).start()
     _fire()
-    return f"Ringer {', '.join(sent) or '…'} – du er i samtalen"
+    return f"Ringer {', '.join(names)} …"
+
+
+def _no_answer(sid, ch):
+    """Svarer ingen innen et minutt: legg på og si fra."""
+    import chatvc
+    end = time.time() + RING_SECONDS
+    while time.time() < end:
+        time.sleep(2)
+        if sid not in _OUT:
+            return
+        if answered(sid):
+            _OUT.pop(sid, None)
+            _fire()
+            return
+    if _OUT.pop(sid, None) and chatvc.current() and chatvc.current()[0] == sid:
+        try:
+            forget(sid)
+        except Exception:  # noqa: BLE001
+            pass
+        _LAST_MSG["text"] = "Ingen svarte"
+        _fire()
+
+
+_LAST_MSG = {"text": ""}
+
+
+def answered(sid):
+    """Har noen andre enn meg blitt med i samtalen?"""
+    import chatsrv
+    import chatvc
+    me = chatsrv.me()["id"]
+    for (s, _c), r in list(chatvc._ROSTER.items()):
+        if s == sid and any(mid != me for mid in r):
+            return True
+    return False
+
+
+def outgoing():
+    """[(call_id, [navn], sekunder)] – samtaler jeg ringer som ingen har svart på ennå."""
+    now = time.time()
+    return [(c, v["to"], int(now - v["t"])) for c, v in _OUT.items()]
+
+
+def _sent_at(msg):
+    """Når avsenderen sendte meldingen (id-en er «<avsender>-<nanosekunder>»)."""
+    try:
+        v = int(str(msg.get("id") or "").rsplit("-", 1)[-1])
+        return v / 1e9 if v > 10 ** 17 else None
+    except ValueError:
+        return None
 
 
 def on_message(msg):
@@ -69,6 +124,12 @@ def on_message(msg):
     if msg.get("kind") == "call":
         if chatsrv.get(cid) and chatsrv.my_role(chatsrv.get(cid)) == "owner":
             return                                          # min egen samtale
+        if cid in _IN or cid in _DONE:                      # samme ringing igjen (kø, synk) – ikke ring på nytt
+            return
+        sent = _sent_at(msg)
+        if sent and time.time() - sent > RING_SECONDS:      # gammel ringemelding (kom fra køen) – ingen ringing
+            _DONE[cid] = time.time()
+            return
         _IN[cid] = {"from": msg.get("from"), "room": msg.get("room"), "invite": msg.get("invite"), "t": time.time()}
         try:
             import chatlink
@@ -77,6 +138,9 @@ def on_message(msg):
             pass
         _notify_call(cid, msg.get("from"))
     elif msg.get("kind") in ("call_end", "call_no"):
+        _DONE[cid] = time.time()
+        if msg.get("kind") == "call_no" and _OUT.pop(cid, None) is not None:
+            _LAST_MSG["text"] = f"{msg.get('from') or 'De'} avviste samtalen"
         if _IN.pop(cid, None):
             _stop_ring()
             _withdraw()
@@ -150,6 +214,7 @@ def incoming():
     now = time.time()
     for cid in [c for c, v in _IN.items() if now - v["t"] > RING_SECONDS]:
         _IN.pop(cid, None)
+        _DONE[cid] = now
         _stop_ring()
         _withdraw()
     return sorted(((c, v["from"], v["room"]) for c, v in _IN.items()), key=lambda x: -_IN[x[0]]["t"])
@@ -159,6 +224,7 @@ def answer(cid):
     import chatsrv
     import chatvc
     inc = _IN.pop(cid, None)
+    _DONE[cid] = time.time()
     _stop_ring()
     _withdraw()
     if not inc:
@@ -175,6 +241,7 @@ def answer(cid):
 def decline(cid):
     import chat
     inc = _IN.pop(cid, None)
+    _DONE[cid] = time.time()
     _stop_ring()
     _withdraw()
     if inc and inc.get("room"):
@@ -194,8 +261,16 @@ def _quiet(fn):
 
 def forget(sid):
     """Legg på og fjern samtalen fra lista (eieren sletter den for alle, andre forlater den)."""
+    import chat
     import chatsrv
     import chatvc
+    _DONE[sid] = time.time()
+    ringing = _OUT.pop(sid, None)
+    if ringing:                                   # la på før noen svarte: slutt å ringe hos de andre
+        for r in ringing.get("rooms") or []:
+            threading.Thread(target=lambda rr=r: _quiet(lambda: chat.send(rr, "📵 Samtalen ble avsluttet",
+                                                                           extra={"kind": "call_end", "call_id": sid})),
+                             daemon=True).start()
     if chatvc.current() and chatvc.current()[0] == sid:
         chatvc.leave()
     srv = chatsrv.get(sid)

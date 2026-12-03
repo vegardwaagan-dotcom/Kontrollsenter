@@ -17,6 +17,10 @@ CSS = """
 .ks-vcbar button.ks-off { background: alpha(#e5484d, 0.35); }
 .ks-vcbar button.ks-cam-on { background: alpha(#3ad16b, 0.35); }
 .ks-vc-ok { color: #3ad16b; font-weight: 700; }
+.ks-vc-ring { color: #f5b23c; font-weight: 700; }
+.ks-vc-peer { font-size: .92em; }
+.ks-vc-peer.speaking { color: #3ad16b; font-weight: 700; }
+.ks-vc-warn { color: #f5b23c; font-size: .86em; }
 .ks-vc-user { font-size: .93em; margin-left: 22px; }
 .ks-vc-user.speaking { color: #3ad16b; font-weight: 800; }
 .ks-vtile { border-radius: 12px; background: #000; }
@@ -60,6 +64,20 @@ class VoiceBar(Gtk.Box):
         self.sub.add_css_class("dim-label")
         self.sub.add_css_class("caption")
         self.append(self.sub)
+        # hvem er med, og kommer lyden fram begge veier?
+        self.peers = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.append(self.peers)
+        mic = Gtk.Box(spacing=6)
+        ml = Gtk.Label(label="🎙️", tooltip_text=i18n.tr("Mikrofonen din – streken beveger seg når den hører deg"))
+        mic.append(ml)
+        self.mic = Gtk.LevelBar(min_value=0, max_value=1, hexpand=True, valign=Gtk.Align.CENTER)
+        self.mic.set_size_request(-1, 6)
+        mic.append(self.mic)
+        self.append(mic)
+        self.warn = Gtk.Label(xalign=0, wrap=True, visible=False)
+        self.warn.add_css_class("ks-vc-warn")
+        self.append(self.warn)
+        self._tick = GLib.timeout_add(1000, self._live)
         row = Gtk.Box(spacing=4, homogeneous=True)
         self.b_mute = self._b(row, "🎙️", "Demp mikrofonen", VC.toggle_mute)
         self.b_deaf = self._b(row, "🎧", "Slå av lyden (du hører ingen og blir dempet)", VC.toggle_deaf)
@@ -96,17 +114,73 @@ class VoiceBar(Gtk.Box):
         row.append(b)
         return b
 
+    def _live(self):
+        if self.get_visible() and self.get_mapped():
+            self.refresh()
+        return True
+
+    @staticmethod
+    def _dur(sec):
+        sec = int(max(0, sec))
+        return f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+
     def refresh(self):
         st = VC.state()
         self.set_visible(st["in"])
         if not st["in"]:
             return False
+        import chatcall
         import chatsrv
+        import time as _t
         srv = chatsrv.get(st["sid"]) or {}
         ch = chatsrv.channel(srv, st["ch"]) or {}
         err = VC._S.get("error")
-        self.lab.set_label(("⚠️ " + err) if err else i18n.tr("🔊 Tilkoblet til tale"))
-        self.sub.set_label(f"{ch.get('name', '?')} / {srv.get('name', '?')}")
+        ps = VC.peer_status()
+        ringing = next((o for o in chatcall.outgoing() if o[0] == st["sid"]), None)
+        since = ps.get("since") or _t.time()
+        if err:
+            self.lab.set_label("⚠️ " + err)
+        elif ringing:
+            self.lab.set_label(f"📞 {i18n.tr('Ringer')} {', '.join(ringing[1])} … {self._dur(ringing[2])}")
+        else:
+            self.lab.set_label(f"🔊 {i18n.tr('I samtale')} · {self._dur(_t.time() - since)}")
+        for c in ("ks-vc-ok", "ks-vc-ring"):
+            self.lab.remove_css_class(c)
+        self.lab.add_css_class("ks-vc-ring" if ringing or err else "ks-vc-ok")
+        hidden = srv.get("hidden")
+        self.sub.set_label(i18n.tr("Samtale") if hidden else f"{ch.get('name', '?')} / {srv.get('name', '?')}")
+        # deltakerne: du hører dem? de hører deg?
+        while (c := self.peers.get_first_child()) is not None:
+            self.peers.remove(c)
+        warns = []
+        for p in ps["peers"]:
+            ih = "✓" if p["i_hear"] else "✗"
+            hm = "?" if p["hears_me"] is None else "✓" if p["hears_me"] else "✗"
+            lab = Gtk.Label(xalign=0, ellipsize=3,
+                            label=f"{'🔊' if p['speaking'] else '👤'} {p['name']}{' 🔇' if p['mute'] else ''}  ·  "
+                                  f"{i18n.tr('du hører')} {ih}  ·  {i18n.tr('hører deg')} {hm}")
+            lab.add_css_class("ks-vc-peer")
+            if p["speaking"]:
+                lab.add_css_class("speaking")
+            self.peers.append(lab)
+            if p["waited"] > 8 and not p["i_hear"] and not p["mute"]:
+                warns.append(f"Ingen lyd fra {p['name']}: brannmuren hos {p['name']} kan stenge, eller mikrofonen "
+                             "der er av. Be dem trykke på samtalen og sjekke 🎛️ Lyd og video.")
+            elif p["waited"] > 8 and p["hears_me"] is False and not ps.get("muted"):
+                warns.append(f"{p['name']} hører ikke deg: brannmuren her kan stenge (Kontrollsenter har prøvd å åpne "
+                             "den), eller mikrofonen din er stille – se streken under.")
+        if not ps["peers"] and not ringing:
+            self.peers.append(Gtk.Label(label=i18n.tr("Ingen andre er her ennå"), xalign=0, css_classes=["dim-label"]))
+        mic = ps.get("mic")
+        self.mic.set_value(0 if mic is None or ps.get("muted") else max(0.0, min(1.0, (mic + 60) / 60)))
+        if ps.get("muted"):
+            warns.insert(0, "Mikrofonen din er dempet – trykk 🎙️ for å snakke.")
+        elif mic is None and _t.time() - since > 5:
+            warns.insert(0, "Mikrofonen sender ingenting – velg riktig mikrofon under 🎛️ Lyd og video.")
+        if ps.get("firewall"):
+            warns.append(ps["firewall"])
+        self.warn.set_label("\n".join(warns[:3]))
+        self.warn.set_visible(bool(warns))
         for b, on, txt in ((self.b_mute, st["mute"], ("🔇", "🎙️")), (self.b_deaf, st["deaf"], ("🔕", "🎧"))):
             b.set_label(txt[0] if on else txt[1])
             (b.add_css_class if on else b.remove_css_class)("ks-off")
