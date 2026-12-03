@@ -41,6 +41,20 @@ def _trcc():
         return shutil.which("trcc")
 
 
+def _battlenet_icon():
+    """Ikonet fra Lutris-snarveien til Battle.net (originalikonet), ellers et vanlig spillikon."""
+    for f in glob.glob(os.path.expanduser("~/.local/share/applications/*.desktop")):
+        try:
+            txt = open(f, errors="replace").read()
+        except OSError:
+            continue
+        if re.search(r"^Name=Battle\.net", txt, re.M):
+            m = re.search(r"^Icon=(.+)$", txt, re.M)
+            if m:
+                return m.group(1).strip()
+    return "applications-games"
+
+
 def _battlenet_exec():
     """Finn Lutris-snarveien til Battle.net (meny, skrivebord)."""
     dirs = [os.path.expanduser("~/.local/share/applications"), os.path.expanduser("~/Desktop"),
@@ -87,7 +101,7 @@ def apps():
         ("steam", "Steam", "steam", steam, "Starter i systemstatusfeltet (-silent).", r"steam", r"steam"),
         ("discord", "Discord", "com.discordapp.Discord", discord, "Starter minimert i systemstatusfeltet.",
          r"discord", r"discord"),
-        ("battlenet", "Battle.net", "applications-games", f"sh -c 'sleep 15; {bnet}'" if bnet else None,
+        ("battlenet", "Battle.net", _battlenet_icon(), f"sh -c 'sleep 15; {bnet}'" if bnet else None,
          "Starter via Lutris 15 sek etter innlogging. For å starte den minimert: Battle.net → Innstillinger → "
          "Program → «Start Battle.net minimert».", r"battle\.net|rungameid", r"battle"),
         ("solaar", "Solaar", "io.github.pwr_solaar.solaar", solaar, "Starter uten vindu (--window=hide).",
