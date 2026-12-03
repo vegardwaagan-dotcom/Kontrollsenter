@@ -14,15 +14,26 @@ CFG = os.path.expanduser("~/.config/systemmonitor/strom.json")
 DEFAULTS = {"price": 1.50, "extra_w": 50}
 
 
+_CACHE = {"t": 0.0, "v": None}
+
+
 def load():
+    """Strømpris og -innstillinger. Leses fra disk høyst hvert 10. sekund (kalles hvert sekund fra vinduet –
+    på Windows sjekker antivirus hver filåpning, og det ga hakk)."""
+    now = time.monotonic()
+    if _CACHE["v"] is not None and now - _CACHE["t"] < 10:
+        return dict(_CACHE["v"])
     try:
         with open(CFG) as f:
-            return {**DEFAULTS, **json.load(f)}
+            v = {**DEFAULTS, **json.load(f)}
     except (OSError, ValueError):
-        return dict(DEFAULTS)
+        v = dict(DEFAULTS)
+    _CACHE.update(t=now, v=v)
+    return dict(v)
 
 
 def save(cfg):
+    _CACHE["v"] = None
     os.makedirs(os.path.dirname(CFG), exist_ok=True)
     with open(CFG, "w") as f:
         json.dump(cfg, f)

@@ -85,14 +85,29 @@ def _nv_list():
     return res
 
 
+_WVC = {"t": 0.0, "v": None}
+
+
+def win_video_controllers(max_age=600):
+    """Windows: navn|PNP-id|driver for skjermkortene (PowerShell er tregt – mellomlagret, hentes i bakgrunnen
+    ved oppstart så vinduet ikke venter)."""
+    import time as _t
+    if _WVC["v"] is not None and _t.time() - _WVC["t"] < max_age:
+        return _WVC["v"]
+    ps = ("Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + '|' + $_.PNPDeviceID + '|' + "
+          "$_.DriverVersion }")
+    code, txt = _run(["powershell", "-NoProfile", "-Command", ps], 30)
+    if code == 0:
+        _WVC.update(t=_t.time(), v=txt)
+    return txt
+
+
 def detect():
     """[{id, vendor, name, card, idx, driver, integrated}] – bare kort som finnes."""
     out = []
     nv = _nv_list()
     if IS_WIN:
-        ps = ("Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + '|' + $_.PNPDeviceID + '|' + "
-              "$_.DriverVersion }")
-        code, txt = _run(["powershell", "-NoProfile", "-Command", ps], 30)
+        txt = win_video_controllers()
         for ln in txt.splitlines():
             parts = ln.strip().split("|")
             if len(parts) < 3:

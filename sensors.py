@@ -340,16 +340,32 @@ class NvidiaReader:
             self.available = shutil.which("nvidia-smi") is not None
 
     def poll(self):
+        """Kalles hvert sekund fra vinduet – leser ALDRI i vindustråden (på bærbare med to skjermkort sover
+        NVIDIA-kortet, og hvert kall kan ta over et sekund: da hakket hele vinduet). Siste kjente tall brukes."""
+        if self._busy:
+            return
         if self.nvml:
-            try:
-                self.data = self.nvml.read()
+            if time.monotonic() < getattr(self, "_next", 0):
                 return
-            except Exception:  # noqa: BLE001 – faller tilbake til nvidia-smi
-                self.nvml = None
-        if not self.available or self._busy:
+            self._busy = True
+            threading.Thread(target=self._run_nvml, daemon=True, name="nvml").start()
+            return
+        if not self.available:
             return
         self._busy = True
         threading.Thread(target=self._run, daemon=True).start()
+
+    def _run_nvml(self):
+        t0 = time.monotonic()
+        try:
+            self.data = self.nvml.read()
+            took = time.monotonic() - t0
+            # tregt svar = skjermkortet sover (bærbar med Optimus): les sjeldnere, så vi ikke vekker det hvert sekund
+            self._next = t0 + (10 if took > 0.25 else 0)
+        except Exception:  # noqa: BLE001 – faller tilbake til nvidia-smi
+            self.nvml = None
+        finally:
+            self._busy = False
 
     def _run(self):
         try:

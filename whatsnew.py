@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.46", "Windows: mye mindre hakking", [
+            "Rettet: skjermkortet (NVIDIA) ble lest i vindustråden hvert sekund. På bærbare med to skjermkort sover "
+            "NVIDIA-kortet, og hver avlesning vekket det – vinduet sto stille opptil 1,4 s om gangen (415 hakk i "
+            "timen). Nå leses det i bakgrunnen, og sjeldnere når kortet sover (sparer også batteri)",
+            "Strøminnstillingene leses ikke fra disk hvert sekund lenger",
+            "Windows: skjermkortinfo fra PowerShell hentes i bakgrunnen ved oppstart og huskes",
+        ]),
     ("1.0.45", "WoW: stat-rute ved karakterpanelet", [
             "WoW-addonen viser en rute ved siden av karakterpanelet (C): hvilke stats du bør satse på for spec-en "
             "din (mest skade), hva du har nå og et godt mål på levelen din – grønt når du har nådd det",

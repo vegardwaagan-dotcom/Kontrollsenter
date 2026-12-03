@@ -331,6 +331,14 @@ class MonitorWindow(Adw.ApplicationWindow):
         self.nvidia = NvidiaReader()
         self.amd = amd_gpus()
         self.nvidia.poll()
+        if IS_WIN:                                # skjermkortinfo fra PowerShell (tregt) – hentes før noen trenger den
+            def _prefetch():
+                for fn in (lambda: __import__("gpu").win_video_controllers(), lambda: __import__("gpuswitch").gpus()):
+                    try:
+                        fn()
+                    except Exception:  # noqa: BLE001
+                        pass
+            GLib.timeout_add_seconds(4, lambda: (threading.Thread(target=_prefetch, daemon=True).start(), False)[1])
 
         toolbar = Adw.ToolbarView()             # innholdet (høyre side)
         header = Adw.HeaderBar()
