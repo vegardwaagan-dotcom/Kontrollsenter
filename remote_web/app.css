@@ -1239,3 +1239,6 @@ body.dash .tile .gauge { width: min(150px, 100%); height: auto; aspect-ratio: 1;
 @media (max-width: 600px) { body.dash .tile .gauge { width: min(112px, 100%); } body.dash .tile .gauge .v { font-size: 22px; } }
 body.dash .tile { min-width: 0; overflow: hidden; }
 #sl-res .kvrow { padding: 8px 0; border-bottom: 1px solid var(--line); } #sl-res .kvrow b { font-weight: 600; }
+/* scener: merket nederst og likt i alle flisene, uansett hvor lang beskrivelsen er */
+.scene .ss { margin-bottom: 6px; }
+.scene .st { margin-top: auto; }

@@ -13,6 +13,10 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.43", "Scenene står likt", [
+            "Hjemmet › Scener: «Kjør»-knappen og merket står nederst og på samme høyde i alle kortene – før lå "
+            "«Etter spillet» høyere fordi beskrivelsen er kortere",
+        ]),
     ("1.0.42", "Svart skjerm etter hvilemodus", [
             "Ventemodus og dvale: finner svart skjerm etter hvilemodus og årsaken. På hovedkort der BIOS ikke støtter "
             "s2idle brukes bare S3 – før kunne et avbrutt hvileforsøk falle over til s2idle og gi svart skjerm",

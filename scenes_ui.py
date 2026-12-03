@@ -101,7 +101,7 @@ class ScenesPage(Gtk.ScrolledWindow):
             chip.add_css_class("on")
             ov.add_overlay(chip)
         c.append(ov)
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, vexpand=True)
         for side, v in (("top", 12), ("bottom", 14), ("start", 16), ("end", 16)):
             getattr(inner, f"set_margin_{side}")(v)
         t = Gtk.Label(label=s["name"], xalign=0, ellipsize=3, max_width_chars=20)
@@ -112,6 +112,9 @@ class ScenesPage(Gtk.ScrolledWindow):
                        width_chars=20)
         sm.add_css_class("dim-label")
         sm.add_css_class("caption")
+        sm.set_vexpand(True)                  # tar den ledige plassen – knappene står nederst og likt i alle kortene
+        sm.set_valign(Gtk.Align.START)
+        sm.set_yalign(0)
         inner.append(sm)
         auto = (s.get("trigger") or {}).get("auto") and (s.get("trigger") or {}).get("type") != "manual"
         tr = Gtk.Label(label=("⚡ " if auto else "") + i18n.tr(S.trigger_text(s)), xalign=0, halign=Gtk.Align.START,
