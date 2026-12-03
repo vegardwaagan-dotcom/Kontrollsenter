@@ -2512,10 +2512,15 @@ class ToolsPage(TabbedPage, _Cards):
         fx = Gtk.Button(label="Fiks alt")
         fx.add_css_class("suggested-action")
         fx.set_sensitive(False)
+        cp = Gtk.Button(label="Kopier rapport", tooltip_text="Kopier resultatet – send det til den som hjelper deg")
+        cp.set_sensitive(False)
         row.append(chk)
         row.append(fx)
+        row.append(cp)
         i.append(row)
         res = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        cp.connect("clicked", lambda *_: st["items"] and (self.get_display().get_clipboard().set(
+            sleepfix.report_text(st["items"])), cp.set_label("Kopiert ✓")))
         i.append(res)
         st = {"items": None}
 
@@ -2527,6 +2532,8 @@ class ToolsPage(TabbedPage, _Cards):
                 res.append(dim(str(items)))
                 return
             st["items"] = items
+            cp.set_sensitive(True)
+            cp.set_label("Kopier rapport")
             n = sum(1 for x in items if not x["ok"] and x["cmds"])
             fx.set_sensitive(n > 0)
             fx.set_label(f"Fiks alt ({n})" if n else "Ingenting å fikse")

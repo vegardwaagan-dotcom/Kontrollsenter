@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.42", "Svart skjerm etter hvilemodus", [
+            "Ventemodus og dvale: finner svart skjerm etter hvilemodus og årsaken. På hovedkort der BIOS ikke støtter "
+            "s2idle brukes bare S3 – før kunne et avbrutt hvileforsøk falle over til s2idle og gi svart skjerm",
+            "Windows: PCIe-strømsparing (ASPM) slås av – vanlig årsak til at skjermkortet ikke våkner",
+            "«Kopier rapport»: send resultatet til den som hjelper deg",
+            "Rettet: etter at de riktige portene var rettet, foreslo sjekken også å slå av vekking på skjermkortporten",
+        ]),
     ("1.0.41", "Fiks ventemodus og dvale", [
             "Vedlikehold › Feilsøking › «Ventemodus og dvale»: finner og retter det som ødelegger hvilemodus og dvale – "
             "med én passordforespørsel. Også i mobilappen (System)",

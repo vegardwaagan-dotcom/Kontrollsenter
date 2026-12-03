@@ -24,6 +24,7 @@ import sys
 IS_WIN = sys.platform == "win32"
 UDEV = "/etc/udev/rules.d/62-kontrollsenter-vekking.rules"
 SLEEPCONF = "/etc/systemd/sleep.conf.d/90-kontrollsenter.conf"
+S3CONF = "/etc/systemd/sleep.conf.d/91-kontrollsenter-s3.conf"
 NVCONF = "/etc/modprobe.d/kontrollsenter-nvidia-sleep.conf"
 TARGETS = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target", "suspend-then-hibernate.target")
 
@@ -55,13 +56,15 @@ def _item(key, ok, title, detail="", cmds=None, info=False):
 def _journal_kernel(days=30):
     code, out = _run(["journalctl", "-k", "--no-pager", "-q", "-o", "short-unix", "--since", f"-{days}d", "-g",
                       r"PM: suspend (entry|exit)|PME: Spurious|Wakeup pending|failed to suspend|Some devices failed|"
-                      r"Abort CPU freeze|PM: hibernation"], 30)
+                      r"Abort CPU freeze|PM: hibernation|not been configured for suspend-to-idle|Unsupported suspend state"],
+                 30)
     return out if code == 0 else ""
 
 
 def _suspend_stats(log):
     """Antall hvileforsøk, hvor mange som våknet med en gang (< 20 s), feilede, og PCI-adresser med falske signaler."""
     tries = quick = failed = 0
+    exits = []
     last_entry = None
     spurious = set()
     fail_dev = set()
@@ -71,7 +74,9 @@ def _suspend_stats(log):
         if "PM: suspend entry" in ln:
             tries += 1
             last_entry = t
-        elif "PM: suspend exit" in ln and last_entry is not None:
+        if "PM: suspend exit" in ln:
+            exits.append(t)
+        if "PM: suspend exit" in ln and last_entry is not None:
             if t - last_entry < 20:
                 quick += 1
             last_entry = None
@@ -83,7 +88,8 @@ def _suspend_stats(log):
         fd = re.search(r"(\S+) (\S+): PM: failed to suspend", ln)
         if fd:
             fail_dev.add(f"{fd.group(1)} {fd.group(2)}")
-    return {"tries": tries, "quick": quick, "failed": failed, "spurious": sorted(spurious), "fail_dev": sorted(fail_dev)}
+    return {"tries": tries, "quick": quick, "failed": failed, "spurious": sorted(spurious), "fail_dev": sorted(fail_dev),
+            "exits": exits}
 
 
 def _acpi_wakeup():
@@ -152,14 +158,16 @@ def diagnose_linux():
     by_pci = {pci: (name, en) for name, en, pci in wake if pci}
     bad = [a for a in st["spurious"] if by_pci.get(a, ("", True))[1] or a not in by_pci]
     amd = "AuthenticAMD" in _read("/proc/cpuinfo")
-    if not bad and amd and (st["quick"] or st["failed"]):
+    if not st["spurious"] and amd and (st["quick"] or st["failed"]):   # loggen peker ikke ut noen: de kjente synderne
         bad = [pci for name, en, pci in wake if en and pci and name in ("GPP0", "GPP8")]
     if os.path.exists(UDEV):
         have = re.findall(r'KERNEL=="([^"]+)"', _read(UDEV))
         bad = [a for a in bad if a not in have or _read(f"/sys/bus/pci/devices/{a}/power/wakeup").strip() != "disabled"]
     names = [f"{by_pci.get(a, ('?',))[0]} ({a})" for a in bad]
     rules = "".join(f'ACTION=="add", SUBSYSTEM=="pci", KERNEL=="{a}", ATTR{{power/wakeup}}="disabled"\\n' for a in bad)
+    fixed = [a for a in st["spurious"] if _read(f"/sys/bus/pci/devices/{a}/power/wakeup").strip() == "disabled"]
     detail = (f"Siste 30 dager: {st['tries']} forsøk, {st['quick']} våknet med en gang, {st['failed']} feilet." +
+              (f" Allerede rettet: {', '.join(by_pci.get(a, ('?',))[0] for a in fixed)}." if fixed else "") +
               (f" Falske vekkesignaler fra: {', '.join(names)}." if names else ""))
     items.append(_item("wake", not bad, "Ingen enheter vekker PC-en med en gang", detail,
                        [f"printf '# Kontrollsenter: disse PCIe-portene sendte falske vekkesignaler\\n{rules}' >> {UDEV}"] +
@@ -190,16 +198,37 @@ def diagnose_linux():
         items.append(_item("nvidia", ok, "NVIDIA tar vare på skjermbildet i hvilemodus",
                            "" if ok else ("Videominnet tas ikke vare på (svart skjerm etter hvilemodus)" if not preserve
                                           else "nvidia-suspend/resume/hibernate er av"), cmds))
-    # 4 – s2idle som feiler der S3 finnes
+    # 4 – s2idle som BIOS ikke støtter: bruk bare S3 (ellers prøver systemet s2idle når S3 avbrytes -> svart skjerm)
     ms = _read("/sys/power/mem_sleep").strip()
-    if "[s2idle]" in ms and "deep" in ms and (st["failed"] or st["quick"]):
+    no_s2idle = bool(re.search(r"not been configured for suspend-to-idle|Unsupported suspend state", log))
+    s3_only = "SuspendState=mem" in _read(S3CONF)
+    if no_s2idle and "deep" in ms:
+        items.append(_item("s3only", s3_only, "Bruker bare S3 (BIOS-en støtter ikke s2idle)",
+                           "" if s3_only else "Når S3 avbrytes, prøver systemet s2idle – det støtter ikke hovedkortet, "
+                           "og skjermen kan bli svart etterpå",
+                           None if s3_only else
+                           [f"mkdir -p {os.path.dirname(S3CONF)} && printf '[Sleep]\\nSuspendState=mem\\n"
+                            f"MemorySleepMode=deep\\n' > {S3CONF}", "echo deep > /sys/power/mem_sleep"]))
+    if "[s2idle]" in ms and "deep" in ms and (st["failed"] or st["quick"]) and not no_s2idle:
         k = _kernel_args_cmd("mem_sleep_default=deep")
         items.append(_item("memsleep", False, "Bruker den mest stabile hvilemodusen (S3)",
                            "s2idle feiler – maskinen støtter S3 («deep»). Gjelder etter omstart.",
                            ["echo deep > /sys/power/mem_sleep"] + ([k] if k else [])))
     else:
         items.append(_item("memsleep", True, "Hvilemodus-typen er riktig", ms, info=True))
-    # 5 – feilende enheter (bare informasjon)
+    # 5 – svart skjerm etter hvilemodus (skrivebordet fikk ikke skjermene tilbake)
+    code, jl = _run(["journalctl", "--no-pager", "-q", "-o", "short-unix", "--since", "-30d", "-g",
+                     r"Applying output configuration failed: EACCESS|failed to set mode|Atomic commit failed|"
+                     r"Failed to page flip|GPU has fallen off the bus|NVRM: Xid"], 30)
+    errs = [float(m.group(1)) for m in (re.match(r"\s*(\d+\.?\d*)", ln) for ln in (jl.splitlines() if code == 0 else []))
+            if m]
+    black = sum(1 for x in st["exits"] if any(0 <= e - x <= 120 for e in errs))   # bare rett etter at PC-en våknet
+    if black:
+        items.append(_item("black", False, "Svart skjerm etter hvilemodus",
+                           f"Skjedd {black} gang(er) siste 30 dager: skjermen fikk ikke tegne etter et mislykket "
+                           "hvileforsøk. Rettes av punktene over. Skjer det likevel: Ctrl+Alt+F3 og så Ctrl+Alt+F2 "
+                           "(eller F1) henter skjermen tilbake uten omstart.", info=True))
+    # 6 – feilende enheter (bare informasjon)
     if st["fail_dev"]:
         items.append(_item("faildev", False, "Enheter som har nektet å gå i hvilemodus",
                            ", ".join(st["fail_dev"]) + " – rettes oftest av at PC-en ikke vekkes med en gang (over). "
@@ -263,6 +292,13 @@ def diagnose_windows():
     items.append(_item("wakedev", not off, "Bare tastatur og mus kan vekke PC-en",
                        ("Kan også vekke PC-en: " + ", ".join(off)) if off else "",
                        [f'powercfg -devicedisablewake "{x}"' for x in off] if off else None))
+    code, q2 = _run(["powercfg", "/q", "SCHEME_CURRENT", "SUB_PCIEXPRESS", "ASPM"], 20)
+    aspm = re.findall(r":\s*0x0*([0-9a-fA-F]+)\s*$", q2, re.M)
+    if aspm and aspm[0] != "0":
+        items.append(_item("aspm", False, "PCIe-strømsparing er av (vanlig årsak til svart skjerm etter hvilemodus)",
+                           "Skjermkortet kan bli stående i strømsparing og ikke våkne",
+                           ["powercfg /setacvalueindex SCHEME_CURRENT SUB_PCIEXPRESS ASPM 0",
+                            "powercfg /setactive SCHEME_CURRENT"]))
     if re.search(r"S0 Low Power Idle.*Network Connected|Standby \(S0 Low Power Idle\) Network Connected", a, re.I | re.S):
         items.append(_item("s0net", False, "Modern Standby uten nettverk (bruker ikke strøm i vesken)",
                            "Tilkoblet standby: PC-en holder nettet oppe og kan våkne",
@@ -322,6 +358,18 @@ def fix(items=None):
                  or "dracut" in c or "mkinitcpio" in c for c in cmds)
     return True, "Rettet ✓" + (" – start PC-en på nytt for at alt skal gjelde" if reboot else
                                " – prøv hvilemodus nå")
+
+
+def report_text(items):
+    """Ren tekst (kopieres og sendes til den som hjelper)."""
+    import platform
+    head = f"Ventemodus og dvale – {platform.node()} ({'Windows' if IS_WIN else _read('/etc/os-release').split('PRETTY_NAME=')[-1].split(chr(10))[0].strip(chr(34))})"
+    lines = [head]
+    for i in items:
+        lines.append(("OK  " if i["ok"] else "INFO" if i["info"] or not i["cmds"] else "FEIL") + "  " + i["title"])
+        if i["detail"]:
+            lines.append("      " + i["detail"])
+    return "\n".join(lines)
 
 
 def report(items):
