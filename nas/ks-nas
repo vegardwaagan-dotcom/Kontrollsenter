@@ -942,6 +942,9 @@ def _ok_ts(ts):
 
 
 def _ts_from_name(name):
+    ms = re.search(r"(?<!\d)(1[2-7]\d{11})(?!\d)", name)          # tidsstempel i millisekunder (f.eks. 1394197378658)
+    if ms:
+        return int(ms.group(1)) // 1000
     m = re.search(r"(?<!\d)(19[9]\d|20[0-3]\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])"
                   r"(?:[-_ T.]?([01]\d|2[0-3])[-_.]?([0-5]\d)[-_.]?([0-5]\d))?", name)
     if not m:
