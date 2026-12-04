@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.54", "Samtaler uten GStreamer", [
+            "Kontrollsenter har fått sin egen lydmotor for samtaler: den bruker bare PipeWire og libopus, som alle "
+            "moderne Linux-PC-er har fra før – ingenting ekstra å installere. Brukes av seg selv når GStreamer mangler",
+            "Snakker fint med PC-er som bruker GStreamer (samme lydformat), med demping, «lyd av», volum og "
+            "«du hører / hører deg» som før. Kamera og skjermdeling krever fortsatt GStreamer",
+        ]),
     ("1.0.53", "Samtaler: lyd begge veier", [
             "Kontrollsenter sjekker alle GStreamer-delene samtalen bruker (også avspilling og mikrofon). Mangler noe på "
             "Linux, installeres det med ett passord",

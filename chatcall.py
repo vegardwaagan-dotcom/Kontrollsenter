@@ -44,7 +44,7 @@ def call(rooms):
     rooms = [r for r in rooms if r.startswith("p:")]
     if not rooms:
         raise ValueError("velg hvem du vil ringe")
-    if not chatvc.gst_ok():
+    if not chatvc.voice_ok():
         raise RuntimeError(chatvc.why_not())
     names = [r[2:] for r in rooms]
     title = "📞 " + ", ".join([chatsrv.me()["name"]] + names)[:60]

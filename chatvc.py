@@ -202,6 +202,51 @@ def linux_install_gst():
     threading.Thread(target=work, daemon=True).start()
 
 
+def voice_ok():
+    """Kan vi være i en samtale? GStreamer, eller Kontrollsenters egen lydmotor (PipeWire + libopus) på Linux."""
+    if gst_ok():
+        return True
+    if IS_WIN:
+        return False
+    try:
+        import chataudio
+        return chataudio.available()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def engine():
+    """«gst» (lyd og video), «pw» (bare lyd, uten GStreamer) eller None."""
+    return "gst" if gst_ok() else "pw" if voice_ok() else None
+
+
+def _pw_level(who, rms):
+    """Lydnivå fra den egne lydmotoren – samme som GStreamer-meldingene i _bus."""
+    if who == "me":
+        _MIC.update(rms=rms, t=time.time())
+        c = cfg()
+        gate = c["vad"] and rms < c["vad_level"]
+        sa = _S["pipes"].get("send-a")
+        if sa is not None:
+            sa.props["mute"] = bool(_S["mute"] or _S["deaf"] or gate)
+        if _S["mute"] or _S["deaf"] or gate:
+            return
+        mid = "me"
+    else:
+        mid = _ssrc_owner(str(who))
+        if not mid:
+            return
+        first = time.time() - _HEARD.get(mid, 0) > 6
+        _HEARD[mid] = time.time()
+        if first:
+            _fire("roster")
+    if rms > -45:
+        was = time.time() - _SPEAK.get(mid, 0) < 0.6
+        _SPEAK[mid] = time.time()
+        if not was:
+            _fire("speak")
+
+
 def gst_ok():
     if _GST["ok"] is None:
         try:
@@ -225,6 +270,8 @@ def why_not():
         return ("Lydstøtten for samtaler mangler på denne PC-en – den installeres nå (godkjenn administrator-"
                 "spørsmålet), og så starter du Kontrollsenter på nytt")
     miss = missing_parts()
+    if voice_ok():
+        return f"Samtaler virker (Kontrollsenters egen lydmotor). Kamera krever GStreamer-delene: {', '.join(miss[:6])}"
     linux_install_gst()
     return (f"Lydstøtten mangler deler ({', '.join(miss[:6])}) – den installeres nå (skriv passordet ditt), "
             "og så starter du Kontrollsenter på nytt")
@@ -766,6 +813,9 @@ def _apply_live(c=None):
         p["send-a"].get_by_name("mv").set_property("volume", c["mic_vol"] / 100)
         p["send-a"].get_by_name("mv").set_property("mute", _S["mute"] or _S["deaf"])
     ra = p.get("recv-a")
+    if ra is not None and not hasattr(ra, "iterate_recurse"):     # egen lydmotor
+        ra.props["volume"] = 0 if _S["deaf"] else c["out_vol"] / 100
+        return
     if ra:
         it = ra.iterate_recurse()
         while True:
@@ -835,7 +885,10 @@ def _stop(name):
         det()
     p = _S["pipes"].pop(name, None)
     if p is not None:
-        p.set_state(_GST["Gst"].State.NULL)
+        if hasattr(p, "stop") and not hasattr(p, "iterate_recurse"):   # egen lydmotor
+            p.stop()
+        else:
+            p.set_state(_GST["Gst"].State.NULL)
 
 
 # --------------------------------------------------------------------------
@@ -874,7 +927,7 @@ def _quiet_post(m, payload):
 def join(sid, ch):
     """Gå inn i talekanalen (forlater en annen kanal først)."""
     import chatsrv
-    if not gst_ok():
+    if not voice_ok():
         raise RuntimeError(why_not())
     srv = chatsrv.get(sid)
     chan = chatsrv.channel(srv or {}, ch) if srv else None
@@ -883,19 +936,29 @@ def join(sid, ch):
     if _S["sid"] == sid and _S["ch"] == ch:
         return "Du er allerede i kanalen"
     leave()
-    Gst = _GST["Gst"]
+    Gst = _GST["Gst"] if gst_ok() else None
     with _LOCK:
         _S.update(sid=sid, ch=ch, mute=False, deaf=False, cam=False, peers=set(), error=None, joined=time.time(),
                   assrc=random.randint(1, 2 ** 31 - 1), vssrc=random.randint(1, 2 ** 31 - 1),
                   aport=_free(APORTS), vport=_free(VPORTS), hport=_free(HPORTS))
-        _S["pipes"]["recv-a"] = _recv_audio_pipe(_S["aport"])
-        _S["pipes"]["recv-v"] = _recv_video_pipe(_S["vport"])
-        _S["pipes"]["recv-h"] = _recv_video_pipe(_S["hport"], "h264")
-        sa = Gst.parse_launch(_send_audio_desc(cfg()))
-        _bus(sa, "send-a")
-        _S["pipes"]["send-a"] = sa
-        for p in _S["pipes"].values():
-            p.set_state(Gst.State.PLAYING)
+        if Gst is not None:
+            _S["engine"] = "gst"
+            _S["pipes"]["recv-a"] = _recv_audio_pipe(_S["aport"])
+            _S["pipes"]["recv-v"] = _recv_video_pipe(_S["vport"])
+            _S["pipes"]["recv-h"] = _recv_video_pipe(_S["hport"], "h264")
+            sa = Gst.parse_launch(_send_audio_desc(cfg()))
+            _bus(sa, "send-a")
+            _S["pipes"]["send-a"] = sa
+            for p in _S["pipes"].values():
+                p.set_state(Gst.State.PLAYING)
+        else:                                         # Kontrollsenters egen lydmotor – ingen GStreamer trengs
+            import chataudio
+            _S["engine"] = "pw"
+            c = cfg()
+            _S["pipes"]["recv-a"] = chataudio.Receiver(_S["aport"], c.get("speaker") or "", _pw_level)
+            _S["pipes"]["send-a"] = chataudio.Sender(c.get("mic") or "", _S["assrc"], _pw_level)
+            for p in _S["pipes"].values():
+                p.start()
         _apply_live()
         # de som allerede er inne
         for mid, v in (_ROSTER.get((sid, ch)) or {}).items():
@@ -1076,6 +1139,8 @@ def toggle_deaf():
 def toggle_camera():
     if not _S["sid"]:
         raise RuntimeError("gå inn i en talekanal først")
+    if _S.get("engine") == "pw" and not _S["cam"]:
+        raise RuntimeError("kamera og skjermdeling i samtaler krever GStreamer (gst-plugins-good) – lyden virker uten")
     if _S["cam"]:
         _stop("send-v")
         _S["cam"] = False
