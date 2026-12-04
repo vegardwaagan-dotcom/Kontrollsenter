@@ -13,6 +13,14 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.51", "Nytt tema: Holo-HUD – overalt", [
+            "Nytt tema «Holo-HUD» (Innstillinger › Utseende › Tema – også i mobilappen): fremtidens kontrollpanel med "
+            "stjerner, neonrutenett, neonkanter, statusstriper, tall i maskinskrift og høy kontrast – på PC-en (Linux "
+            "og Windows), i mobilappen, på TV-en og på startskjermen",
+            "Startskjermen (PC-er) i Android-appen følger nå temaet du velger, som resten av appen – og har tydelige "
+            "statusfarger i alle temaer: grønt = tilkoblet, rødt = frakoblet, gult = søker",
+            "Rettet: «KONTROLLSENTER» øverst ble kuttet på smale telefoner",
+        ]),
     ("1.0.50", "Android: helt ny, fremtidsrettet startskjerm", [
             "Startskjermen i Android-appen er laget om fra bunnen: holo-kontrollpanel med stjernehimmel, "
             "neonrutenett, paneler med avskårne hjørner, radar-puls på PC-er som er på og svevende fanelinje",

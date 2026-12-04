@@ -1,5 +1,45 @@
 /* Laget av theme.web_css() – ikke rediger for hånd. */
 :root { --ga: #5b8cff; --gb: #8a5cff; --gc: #00c8b4; }
+:root[data-ks="hud"][data-ks] { --bg: #02050c; --bg2: #050b16e0; --card: rgba(8,17,31,.62); --card-solid: #08111f; --card2: rgba(255,255,255,.07); --fg: #eef7ff; --dim: #a9c9e8; --line: rgba(255,255,255,.075); --hi: rgba(255,255,255,.06); --ga: #33e6ff; --gb: #a46bff; --gc: #2bffb1; --acc: #33e6ff; --acc2: #a46bff; --c1: #33e6ff; --grad: linear-gradient(135deg, #33e6ff 0%, #a46bff 100%); --aurora: radial-gradient(60% 45% at 8% -5%, rgba(51,230,255,0.34), transparent 70%), radial-gradient(50% 40% at 100% 0%, rgba(164,107,255,0.3), transparent 70%), radial-gradient(70% 50% at 50% 115%, rgba(43,255,177,.16), transparent 70%); color-scheme: dark; }
+
+:root[data-ks="hud"] { --bg: #02050c; --bg2: #050b16; --card: #08111f; --card2: #0c1a2e; --card-solid: #08111f;
+  --fg: #eef7ff; --dim: #a9c9e8; --line: rgba(51,230,255,.22); color-scheme: dark; }
+:root[data-ks="hud"] body { background-color: #02050c !important; background-image:
+  radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 72% 9%, #cfefff 50%, transparent 51%),
+  radial-gradient(1.5px 1.5px at 33% 42%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 88% 36%, #fff 50%, transparent 51%),
+  radial-gradient(1px 1px at 52% 27%, #9fe9ff 50%, transparent 51%), radial-gradient(1px 1px at 93% 71%, #fff 50%, transparent 51%),
+  radial-gradient(55% 40% at 10% -8%, #33e6ff47, transparent 70%), radial-gradient(50% 38% at 100% 2%, #a46bff4d, transparent 70%),
+  radial-gradient(60% 40% at 50% 112%, #ff3fb429, transparent 70%) !important; background-attachment: fixed !important; }
+:root[data-ks="hud"] body::after { content:""; position:fixed; left:-50%; right:-50%; bottom:-8vh; height:40vh; pointer-events:none; z-index:0;
+  background: linear-gradient(#33e6ff8c 1px, transparent 1px) 0 0 / 100% 46px, linear-gradient(90deg, #33e6ff73 1px, transparent 1px) 0 0 / 46px 100%;
+  transform: perspective(380px) rotateX(64deg); transform-origin: 50% 100%;
+  -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,.5), transparent 85%); mask-image: linear-gradient(to top, rgba(0,0,0,.5), transparent 85%); }
+:root[data-ks="hud"] body.fx-bg::after { animation: ks-hudgrid 3.2s linear infinite; }
+@keyframes ks-hudgrid { to { background-position: 0 46px, 0 0; } }
+:root[data-ks="hud"] .card, :root[data-ks="hud"] .tile { border-radius: 0 !important; clip-path: polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px); border: 0 !important;
+  background: linear-gradient(180deg, #33e6ff1f, transparent 40%), linear-gradient(160deg, #0c1a2e, #08111f) !important;
+  box-shadow: inset 0 0 0 1.5px #33e6ffb3, inset 4px 0 0 #33e6ff !important; }
+:root[data-ks="hud"] h2, :root[data-ks="hud"] .tile .name { color: #33e6ff !important; letter-spacing: .18em; text-shadow: 0 0 8px #33e6ff80; }
+:root[data-ks="hud"] h1 { letter-spacing: .08em; text-transform: uppercase; background: linear-gradient(90deg, #fff, #33e6ff 45%, #a46bff);
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+:root[data-ks="hud"] .dim, :root[data-ks="hud"] small, :root[data-ks="hud"] .sub { color: #a9c9e8 !important; }
+:root[data-ks="hud"] .num, :root[data-ks="hud"] .big, :root[data-ks="hud"] .kv span, :root[data-ks="hud"] .tile b { font-family: ui-monospace, "Roboto Mono", monospace; color: #fff;
+  text-shadow: 0 0 8px #33e6ff73; }
+:root[data-ks="hud"] button:not(.icon):not(.link):not(.theme-sw) { border-radius: 0 !important; clip-path: polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);
+  background: linear-gradient(180deg, #33e6ff29, #33e6ff0d) !important; color: #dff8ff !important;
+  box-shadow: inset 0 0 0 1.5px #33e6ff8c !important; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+:root[data-ks="hud"] button.primary, :root[data-ks="hud"] button.on, :root[data-ks="hud"] .seg button.on, :root[data-ks="hud"] .chips button.on {
+  background: linear-gradient(90deg, #33e6ff, #2bffb1) !important; color: #00141a !important; box-shadow: 0 0 18px #33e6ff8c !important; }
+:root[data-ks="hud"] input, :root[data-ks="hud"] select, :root[data-ks="hud"] .search { border-radius: 0 !important; background: #07101d !important; color: #eef7ff !important;
+  border: 1.5px solid #33e6ff80 !important; }
+:root[data-ks="hud"] .tabs { border-radius: 0 !important; clip-path: polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px);
+  background: rgba(6,14,28,.94) !important; box-shadow: inset 0 0 0 1.5px #33e6ff73 !important; border: 0 !important; }
+:root[data-ks="hud"] .tabs button { clip-path: none !important; box-shadow: none !important; background: none !important; color: #9fc4e4 !important; }
+:root[data-ks="hud"] .tabs button.on { color: #fff !important; background: linear-gradient(0deg, #33e6ff47, transparent) !important;
+  box-shadow: inset 0 -3px 0 #33e6ff !important; }
+:root[data-ks="hud"] .tabs button.on svg { stroke: #33e6ff !important; }
+:root[data-ks="hud"] .switch input:checked + i { background: linear-gradient(90deg, #33e6ff, #2bffb1) !important; }
+@media (prefers-reduced-motion: reduce) { :root[data-ks="hud"] body::after { animation: none !important; } }
 :root[data-ks="aar3000"][data-ks] { --bg: #05070d; --bg2: #070a12e0; --card: rgba(11,15,26,.62); --card-solid: #0b0f1a; --card2: rgba(255,255,255,.07); --fg: #eaf6ff; --dim: #8b9bb3; --line: rgba(255,255,255,.075); --hi: rgba(255,255,255,.06); --ga: #3ff0ff; --gb: #a36bff; --gc: #ff5fd2; --acc: #3ff0ff; --acc2: #a36bff; --c1: #3ff0ff; --grad: linear-gradient(135deg, #3ff0ff 0%, #a36bff 100%); --aurora: radial-gradient(60% 45% at 8% -5%, rgba(63,240,255,0.34), transparent 70%), radial-gradient(50% 40% at 100% 0%, rgba(163,107,255,0.3), transparent 70%), radial-gradient(70% 50% at 50% 115%, rgba(255,95,210,.16), transparent 70%); color-scheme: dark; }
 :root[data-ks="aar3000"] h1, :root[data-ks="aar3000"] .big, :root[data-ks="aar3000"] .num, :root[data-ks="aar3000"] .grade, :root[data-ks="aar3000"] .td-clock, :root[data-ks="aar3000"] .as-big b { font-weight: 300; letter-spacing: .02em; }
 :root[data-ks="aar3000"] .card { border: 1px solid transparent; background: linear-gradient(var(--card-solid), var(--card-solid)) padding-box,

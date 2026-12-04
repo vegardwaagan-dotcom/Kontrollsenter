@@ -65,7 +65,7 @@ MOBILE_TABS = {"oversikt": "Oversikt", "spill": "Spill", "kontroll": "Enheter", 
                "ai": "AI", "system": "System"}
 
 # temaene som vises først i det nye designet (resten under «Flere temaer»)
-CURATED = ["standard", "oled", "papir", "nord", "catppuccin", "nordlys", "krom", "synthwave"]
+CURATED = ["standard", "hud", "oled", "papir", "nord", "catppuccin", "nordlys", "krom", "synthwave"]
 
 # sider der emoji er en del av innholdet og får stå
 KEEP_EMOJI = {"familie", "chat"}

@@ -355,6 +355,9 @@ LOOK = os.path.expanduser("~/.config/systemmonitor/utseende.json")
 THEMES = {
     "standard":   {"name": "Kontrollsenter", "desc": "Blått og lilla – som før", "dark": None,
                    "a": "#5b8cff", "b": "#8a5cff", "c": "#00c8b4"},
+    "hud":        {"name": "Holo-HUD", "desc": "Fremtidens kontrollpanel – neon, rutenett, stjerner og høy kontrast",
+                   "dark": True, "fx": "hud", "a": "#33e6ff", "b": "#a46bff", "c": "#2bffb1",
+                   "bg": "#02050c", "side": "#050b16", "card": "#08111f", "fg": "#eef7ff", "dim": "#a9c9e8"},
     "aar3000":    {"name": "År 3000 – Holografisk", "desc": "Mørkt glass med holografiske kanter som skifter farge",
                    "dark": True, "fx": "holo", "a": "#3ff0ff", "b": "#a36bff", "c": "#ff5fd2",
                    "bg": "#05070d", "side": "#070a12", "card": "#0b0f1a", "fg": "#eaf6ff", "dim": "#8b9bb3"},
@@ -619,6 +622,45 @@ switch:checked {{ background-image: linear-gradient(90deg, {a}, {b}); }}
 window.ks-fx-bg .card {{ animation: ks-holo 18s steps(36) infinite; }}
 window.ks-fx-bg:backdrop .card, window.ks-eco .card, window.ks-lowend .card {{ animation: none; }}
 """
+    if fx == "hud":
+        grid = (f"linear-gradient(alpha({a}, 0.06) 1px, transparent 1px), "
+                f"linear-gradient(90deg, alpha({a}, 0.06) 1px, transparent 1px)")
+        return f"""
+.ks-content {{ background-color: {t['bg']}; background-image: {_STARS}, {grid},
+  radial-gradient(ellipse 55% 40% at 8% 0%, alpha({a}, 0.22), transparent),
+  radial-gradient(ellipse 50% 38% at 100% 4%, alpha({b}, 0.24), transparent),
+  radial-gradient(ellipse 70% 35% at 50% 110%, alpha(#ff3fb4, 0.12), transparent);
+  background-size: auto, 46px 46px, 46px 46px, auto, auto, auto; }}
+.ks-side {{ background-color: {t['side']}; background-image: linear-gradient(180deg, alpha({a}, 0.10), transparent 40%);
+  box-shadow: inset -1px 0 alpha({a}, 0.35); }}
+.card, .tile, list.boxed-list {{ background-color: alpha({t['card']}, 0.92); border-radius: 6px;
+  background-image: linear-gradient(180deg, alpha({a}, 0.10), transparent 40%);
+  box-shadow: inset 0 0 0 1px alpha({a}, 0.55), inset 4px 0 0 {a}, 0 10px 30px alpha(black, 0.5); }}
+.card:hover, .tile:hover {{ box-shadow: inset 0 0 0 1px {a}, inset 4px 0 0 {a}, 0 0 24px alpha({a}, 0.30); }}
+.title-1, .ks-hello {{ font-weight: 800; letter-spacing: 3px; color: {a}; text-shadow: 0 0 12px alpha({a}, 0.55); }}
+.title-2, .title-3, .title-4, .heading {{ font-weight: 800; letter-spacing: 1px; color: #ffffff; }}
+.dim-label, .ks-sub, .caption {{ color: {t['dim']}; opacity: 1; }}
+.numeric, .ks-tile-value {{ font-family: monospace; color: #ffffff; text-shadow: 0 0 8px alpha({a}, 0.45); }}
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(.ks-swatch):not(.circular) {{
+  border-radius: 3px; background-image: linear-gradient(180deg, alpha({a}, 0.16), alpha({a}, 0.05));
+  box-shadow: inset 0 0 0 1px alpha({a}, 0.6); color: #dff8ff; font-weight: 700; letter-spacing: 1px; }}
+button.suggested-action {{ border-radius: 3px; background-image: linear-gradient(90deg, {a}, {c}); color: #00141a;
+  font-weight: 800; box-shadow: 0 0 18px alpha({a}, 0.5); }}
+.navigation-sidebar > row {{ border-radius: 3px; }}
+.navigation-sidebar > row:selected {{ background-image: linear-gradient(90deg, alpha({a}, 0.28), transparent);
+  box-shadow: inset 3px 0 0 {a}; color: #ffffff; }}
+.navigation-sidebar > row:selected image {{ color: {a}; -gtk-icon-shadow: 0 0 6px alpha({a}, 0.9); }}
+headerbar {{ background-color: alpha({t['side']}, 0.85); box-shadow: inset 0 -1px alpha({a}, 0.45); }}
+levelbar block.filled, progressbar progress, scale highlight {{ background-image: linear-gradient(90deg, {a}, {c});
+  box-shadow: 0 0 10px alpha({a}, 0.6); }}
+switch:checked {{ background-image: linear-gradient(90deg, {a}, {c}); }}
+entry, spinbutton {{ border-radius: 3px; box-shadow: inset 0 0 0 1px alpha({a}, 0.5); }}
+.tile-icon {{ background-image: radial-gradient(circle, alpha({a}, 0.45), alpha({a}, 0.08)); border-radius: 6px;
+  box-shadow: inset 0 0 0 1px alpha({a}, 0.7), 0 0 14px alpha({a}, 0.35); color: #ffffff; }}
+@keyframes ks-hud {{ 50% {{ box-shadow: inset 0 0 0 1px {a}, inset 4px 0 0 {a}, 0 0 26px alpha({a}, 0.28); }} }}
+window.ks-fx-bg .card {{ animation: ks-hud 4s ease-in-out infinite; }}
+window.ks-fx-bg:backdrop .card, window.ks-eco .card, window.ks-lowend .card {{ animation: none; }}
+"""
     if fx == "krom":
         return thin + f"""
 .card, .tile {{ background-image: linear-gradient(180deg, #fdfdfe, #edf0f4); border-radius: 20px;
@@ -669,6 +711,47 @@ def _fx_web(key, t):
   box-shadow: 0 0 18px {a}55; }}
 @keyframes ks-holo {{ from {{ background-position: 0 0, 0% 50%; }} to {{ background-position: 0 0, 300% 50%; }} }}
 @media (prefers-reduced-motion: reduce) {{ {sel} .card {{ animation: none !important; }} }}"""
+    if fx == "hud":
+        cut = "polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)"
+        return f"""
+{sel} {{ --bg: {t['bg']}; --bg2: {t['side']}; --card: {t['card']}; --card2: #0c1a2e; --card-solid: {t['card']};
+  --fg: #eef7ff; --dim: {t['dim']}; --line: rgba(51,230,255,.22); color-scheme: dark; }}
+{sel} body {{ background-color: {t['bg']} !important; background-image:
+  radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 72% 9%, #cfefff 50%, transparent 51%),
+  radial-gradient(1.5px 1.5px at 33% 42%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 88% 36%, #fff 50%, transparent 51%),
+  radial-gradient(1px 1px at 52% 27%, #9fe9ff 50%, transparent 51%), radial-gradient(1px 1px at 93% 71%, #fff 50%, transparent 51%),
+  radial-gradient(55% 40% at 10% -8%, {a}47, transparent 70%), radial-gradient(50% 38% at 100% 2%, {b}4d, transparent 70%),
+  radial-gradient(60% 40% at 50% 112%, #ff3fb429, transparent 70%) !important; background-attachment: fixed !important; }}
+{sel} body::after {{ content:""; position:fixed; left:-50%; right:-50%; bottom:-8vh; height:40vh; pointer-events:none; z-index:0;
+  background: linear-gradient({a}8c 1px, transparent 1px) 0 0 / 100% 46px, linear-gradient(90deg, {a}73 1px, transparent 1px) 0 0 / 46px 100%;
+  transform: perspective(380px) rotateX(64deg); transform-origin: 50% 100%;
+  -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,.5), transparent 85%); mask-image: linear-gradient(to top, rgba(0,0,0,.5), transparent 85%); }}
+{sel} body.fx-bg::after {{ animation: ks-hudgrid 3.2s linear infinite; }}
+@keyframes ks-hudgrid {{ to {{ background-position: 0 46px, 0 0; }} }}
+{sel} .card, {sel} .tile {{ border-radius: 0 !important; clip-path: {cut}; border: 0 !important;
+  background: linear-gradient(180deg, {a}1f, transparent 40%), linear-gradient(160deg, #0c1a2e, {t['card']}) !important;
+  box-shadow: inset 0 0 0 1.5px {a}b3, inset 4px 0 0 {a} !important; }}
+{sel} h2, {sel} .tile .name {{ color: {a} !important; letter-spacing: .18em; text-shadow: 0 0 8px {a}80; }}
+{sel} h1 {{ letter-spacing: .08em; text-transform: uppercase; background: linear-gradient(90deg, #fff, {a} 45%, {b});
+  -webkit-background-clip: text; background-clip: text; color: transparent; }}
+{sel} .dim, {sel} small, {sel} .sub {{ color: {t['dim']} !important; }}
+{sel} .num, {sel} .big, {sel} .kv span, {sel} .tile b {{ font-family: ui-monospace, "Roboto Mono", monospace; color: #fff;
+  text-shadow: 0 0 8px {a}73; }}
+{sel} button:not(.icon):not(.link):not(.theme-sw) {{ border-radius: 0 !important; clip-path: {cut};
+  background: linear-gradient(180deg, {a}29, {a}0d) !important; color: #dff8ff !important;
+  box-shadow: inset 0 0 0 1.5px {a}8c !important; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }}
+{sel} button.primary, {sel} button.on, {sel} .seg button.on, {sel} .chips button.on {{
+  background: linear-gradient(90deg, {a}, {c}) !important; color: #00141a !important; box-shadow: 0 0 18px {a}8c !important; }}
+{sel} input, {sel} select, {sel} .search {{ border-radius: 0 !important; background: #07101d !important; color: #eef7ff !important;
+  border: 1.5px solid {a}80 !important; }}
+{sel} .tabs {{ border-radius: 0 !important; clip-path: polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px);
+  background: rgba(6,14,28,.94) !important; box-shadow: inset 0 0 0 1.5px {a}73 !important; border: 0 !important; }}
+{sel} .tabs button {{ clip-path: none !important; box-shadow: none !important; background: none !important; color: #9fc4e4 !important; }}
+{sel} .tabs button.on {{ color: #fff !important; background: linear-gradient(0deg, {a}47, transparent) !important;
+  box-shadow: inset 0 -3px 0 {a} !important; }}
+{sel} .tabs button.on svg {{ stroke: {a} !important; }}
+{sel} .switch input:checked + i {{ background: linear-gradient(90deg, {a}, {c}) !important; }}
+@media (prefers-reduced-motion: reduce) {{ {sel} body::after {{ animation: none !important; }} }}"""
     if fx == "krom":
         return thin + f"""
 {sel} .card {{ background: linear-gradient(180deg, #fdfdfe, #edf0f4); border: 1px solid rgba(138,150,168,.25);
