@@ -124,7 +124,10 @@ def _speaker_el(c):
     if IS_WIN:
         F = _GST["Gst"].ElementFactory
         return "wasapisink" if F.find("wasapisink") else "autoaudiosink"
-    return "pulsesink" + (f' device="{c["speaker"]}"' if c.get("speaker") else "")
+    # eget navn og fullt volum: PipeWire husker volum per program – «python3» kunne stå på 0 % og gjøre samtalen stum
+    return ("pulsesink" + (f' device="{c["speaker"]}"' if c.get("speaker") else "") +
+            ' volume=1.0 mute=false stream-properties="props,application.name=(string)\\"Kontrollsenter samtale\\",'
+            'media.role=(string)phone"')
 
 
 WIN_GST = ("mingw-w64-ucrt-x86_64-gstreamer mingw-w64-ucrt-x86_64-gst-plugins-base "

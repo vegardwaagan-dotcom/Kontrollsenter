@@ -13,6 +13,11 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.52", "Lyd i headsettet under samtaler", [
+            "Rettet: samtalelyden kunne være helt stille – PipeWire husker volum per program, og «python3» sto lagret "
+            "på 0 %. Samtalelyden har nå eget navn («Kontrollsenter samtale», rolle telefon) og starter alltid på "
+            "fullt volum i lydutgangen du har valgt",
+        ]),
     ("1.0.51", "Nytt tema: Holo-HUD – overalt", [
             "Nytt tema «Holo-HUD» (Innstillinger › Utseende › Tema – også i mobilappen): fremtidens kontrollpanel med "
             "stjerner, neonrutenett, neonkanter, statusstriper, tall i maskinskrift og høy kontrast – på PC-en (Linux "
