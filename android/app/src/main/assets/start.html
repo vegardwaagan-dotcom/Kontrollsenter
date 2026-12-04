@@ -195,6 +195,61 @@ button:not(:disabled):active svg { stroke:#fff; }
 .s-glow { animation: s-glow .9s ease-out; }
 @keyframes s-glow { 0% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--gb) 95%, transparent), 0 0 46px 4px color-mix(in srgb, var(--ga) 75%, transparent); }
   100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gb) 0%, transparent), 0 0 0 0 color-mix(in srgb, var(--ga) 0%, transparent); } }
+
+/* ---------- PC-er: sci-fi kontrollpanel ---------- */
+.pc { --st: #8a93a6; --st-rgb: 138,147,166; border-radius:18px !important; padding:16px 16px 14px !important;
+  border:1px solid rgba(var(--st-rgb), .35) !important; overflow:hidden; }
+.pc.on  { --st: #2ee59d; --st-rgb: 46,229,157; }
+.pc.off { --st: #ff5f6d; --st-rgb: 255,95,109; }
+.pc.chk { --st: #ffc24b; --st-rgb: 255,194,75; }
+.pc.on { box-shadow: 0 0 0 1px rgba(var(--st-rgb), .25), 0 0 26px -6px rgba(var(--st-rgb), .55),
+  inset 0 1px 0 rgba(255,255,255,.18), 0 24px 48px -26px rgba(0,0,0,.7) !important; }
+.pc.off { opacity:.82 !important; filter: saturate(.75); }
+/* hjørnemarkeringer som i et sikte */
+.pc::before { content:""; position:absolute; inset:7px; pointer-events:none; z-index:0; border-radius:12px;
+  --c: rgba(var(--st-rgb), .85); --l: 14px; --w: 2px;
+  background:
+    linear-gradient(var(--c),var(--c)) top left / var(--l) var(--w) no-repeat,
+    linear-gradient(var(--c),var(--c)) top left / var(--w) var(--l) no-repeat,
+    linear-gradient(var(--c),var(--c)) top right / var(--l) var(--w) no-repeat,
+    linear-gradient(var(--c),var(--c)) top right / var(--w) var(--l) no-repeat,
+    linear-gradient(var(--c),var(--c)) bottom left / var(--l) var(--w) no-repeat,
+    linear-gradient(var(--c),var(--c)) bottom left / var(--w) var(--l) no-repeat,
+    linear-gradient(var(--c),var(--c)) bottom right / var(--l) var(--w) no-repeat,
+    linear-gradient(var(--c),var(--c)) bottom right / var(--w) var(--l) no-repeat; }
+/* skannelinje over PC-er som er på */
+.pc.on::after { background: linear-gradient(180deg, transparent 0%, rgba(var(--st-rgb), .10) 50%, transparent 100%) !important;
+  background-size: 100% 40% !important; background-repeat: no-repeat !important; animation: ks-scan 4.5s linear infinite; }
+@keyframes ks-scan { from { background-position: 0 -60%; } to { background-position: 0 160%; } }
+@media (prefers-reduced-motion: reduce) { .pc.on::after { animation: none; } }
+.pc .ic { border-radius:12px !important; border:1px solid rgba(var(--st-rgb), .45);
+  background: linear-gradient(135deg, rgba(var(--st-rgb), .28), rgba(var(--st-rgb), .06)) !important;
+  box-shadow: inset 0 0 14px rgba(var(--st-rgb), .25); }
+.pc .t b { letter-spacing:.02em !important; }
+.pc .t .meta { font-family: ui-monospace, "JetBrains Mono", "Roboto Mono", monospace; font-size:11.5px !important;
+  letter-spacing:.04em; opacity:.85; }
+.pc .sub { display:flex; align-items:center; gap:8px; margin-top:5px; min-width:0; }
+.pc .sub .meta { margin-top:0 !important; flex:1; min-width:0; }
+.pc .state { flex:none; font-family: ui-monospace, "JetBrains Mono", "Roboto Mono", monospace; font-size:10.5px;
+  font-weight:800; letter-spacing:.12em; text-transform:uppercase; color: var(--st); padding:3px 7px; border-radius:6px;
+  border:1px solid rgba(var(--st-rgb), .5); background: rgba(var(--st-rgb), .10); text-shadow: 0 0 8px rgba(var(--st-rgb), .6); }
+.pc.chk .state { animation: ks-pulse 1.4s ease-in-out infinite; }
+@keyframes ks-pulse { 50% { opacity:.45; } }
+/* tall i fast bredde, tynn statusstrek øverst */
+.pc .stats > div { border-radius:10px !important; border-top:2px solid rgba(var(--st-rgb), .55);
+  background: rgba(var(--st-rgb), .06) !important; }
+.pc .stats .n { font-family: ui-monospace, "JetBrains Mono", "Roboto Mono", monospace; letter-spacing:.16em !important; }
+.pc .stats .v { font-family: ui-monospace, "JetBrains Mono", "Roboto Mono", monospace; color: var(--fg); }
+.pc .game-now { border-radius:10px !important; border-left:3px solid var(--st);
+  background: linear-gradient(90deg, rgba(var(--st-rgb), .16), rgba(var(--st-rgb), .03)) !important; }
+.pc.on .go { background: linear-gradient(135deg, #2ee59d, #19b3a0) !important; color:#03140d !important; font-weight:800;
+  letter-spacing:.06em; box-shadow: 0 0 18px -4px rgba(46,229,157,.7) !important; }
+.pc .pc-actions button { border-radius:10px !important; text-transform:uppercase; letter-spacing:.08em; font-size:13px; }
+.pc .wake { border:1px solid rgba(46,229,157,.5) !important; }
+@media (prefers-color-scheme: light) {
+  .pc.on .go { color:#fff !important; }
+  .pc .state { text-shadow:none; }
+}
 </style>
 <link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="design.css">
@@ -377,9 +432,9 @@ function render(online) {
   $("#pcs").innerHTML = pcs.map((p, i) => {
     const on = !!st(p), off = st(p) === false;
     const where = st(p) === "ts" ? "via Tailscale" : p.host;
-    return `<div class="pc ${on ? "on" : off ? "off" : ""}" data-i="${i}" data-sid="${esc(p.host)}">
+    return `<div class="pc ${on ? "on" : off ? "off" : "chk"}" data-i="${i}" data-sid="${esc(p.host)}">
       <div class="pc-head"><div class="ic">${p.os === "windows" ? "🪟" : "🐧"}</div>
-        <div class="t"><b>${esc(p.name || p.host)}</b><span class="meta"><span class="dot ${on ? "ok" : off ? "bad" : ""}"></span>${on ? "På" : off ? "Av" : "Sjekker"} · ${esc(where)}${p.version ? " · " + esc(p.version) : ""}${p.ts ? " · 🌐" : ""}</span></div>
+        <div class="t"><b>${esc(p.name || p.host)}</b><span class="sub"><span class="state">${on ? "● Tilkoblet" : off ? "○ Frakoblet" : "◌ Søker"}</span><span class="meta">${esc(where)}${p.version ? " · v" + esc(p.version) : ""}${p.ts ? " · 🌐" : ""}</span></span></div>
         <button class="x" title="Fjern fra lista">✕</button></div>
       <div class="stats" id="stats-${i}"></div>
       <div class="game-now" id="game-${i}"></div>

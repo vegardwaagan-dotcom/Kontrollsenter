@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.49", "Android: PC-er med sci-fi-preg", [
+            "Android-appen › PC-er: tilkoblede PC-er er grønne og gløder svakt, de som ikke er tilgjengelige er dempet "
+            "røde, og de som sjekkes pulserer gult – med tydelig merke «TILKOBLET / FRAKOBLET / SØKER»",
+            "Nytt utseende som et kontrollpanel: hjørnemarkeringer, tall i fast bredde, skannelinje over PC-er som er på, "
+            "grønn «Åpne»-knapp og fullt PC-navn",
+        ]),
     ("1.0.48", "Fjernhjelp mellom venner", [
             "PC-er utenfor hjemmet › «Fjernhjelp mellom venner»: en venn kan hente feilsøkingsrapporten din (logger, "
             "krasj, systemsjekk, ventemodus) og be om faste rettinger – bare når du har slått på «La venner hjelpe meg» "
