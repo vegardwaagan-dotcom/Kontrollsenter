@@ -13,6 +13,13 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.50", "Android: helt ny, fremtidsrettet startskjerm", [
+            "Startskjermen i Android-appen er laget om fra bunnen: holo-kontrollpanel med stjernehimmel, "
+            "neonrutenett, paneler med avskårne hjørner, radar-puls på PC-er som er på og svevende fanelinje",
+            "Lesbart: all tekst er lys på mørkt – adresser og versjon i klar cyan (ikke grått på grått lenger). "
+            "Siden er alltid mørk, også når telefonen står i lys modus",
+            "Tydelige farger: grønt = tilkoblet, rødt = frakoblet, gult = søker",
+        ]),
     ("1.0.49", "Android: PC-er med sci-fi-preg", [
             "Android-appen › PC-er: tilkoblede PC-er er grønne og gløder svakt, de som ikke er tilgjengelige er dempet "
             "røde, og de som sjekkes pulserer gult – med tydelig merke «TILKOBLET / FRAKOBLET / SØKER»",
