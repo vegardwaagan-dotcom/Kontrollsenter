@@ -2083,10 +2083,33 @@ def _handler(remote):
                 if dev.get("role", "full") != "full":
                     return self._send(403, {"error": "denne enheten har begrenset tilgang"})
                 who = dev.get("name") or "Mobil"
+            granted = False
+            if dev:
+                pass
             elif W.check_house_key(arg("fk")):
                 who = re.sub(r"[^\w .-]", "", arg("by"))[:40] or "En annen PC"
+            elif W.check_grant(arg("tok")):                     # «Del skjermen» i chatten (også venner ute)
+                who = re.sub(r"[^\w .-]", "", arg("by"))[:40] or "En venn"
+                granted = True
             else:
                 return self._send(401, {"error": "ikke paret"})
+            if dev and arg("mid"):                               # mobilen: «Se på» fra et kort i chatten
+                import chat
+                import urllib.parse as UP
+                scr = next((m.get("screen") for m in chat.messages(arg("room"), 300)
+                            if m.get("id") == arg("mid") and isinstance(m.get("screen"), dict)), None)
+                if not scr or not scr.get("tok"):
+                    return self._send(404, {"error": "fant ikke skjermdelingen (del på nytt)"})
+                port = int(scr.get("port") or PORT)
+                ip = W.reachable(list(scr.get("addrs") or []) + [W.pc_address(scr.get("pc")) or ""], port)
+                if not ip:
+                    return self._send(404, {"error": f"{scr.get('pc')} svarer ikke (er Tailscale på?)"})
+                self._mjpeg_head()
+                try:
+                    W.relay(f"http://{ip}:{port}/api/watch?tok={UP.quote(scr['tok'])}&by={UP.quote(who)}", self.wfile)
+                except Exception:  # noqa: BLE001
+                    pass
+                return None
             target = arg("pc")
             import savegames
             if target and target != savegames.pc_name():          # en annen PC: hent og send videre
@@ -2101,7 +2124,7 @@ def _handler(remote):
                 except Exception:  # noqa: BLE001
                     pass
                 return None
-            if not W.cfg()["allow"]:
+            if not granted and not W.cfg()["allow"]:
                 return self._send(403, {"error": "Skjermdeling er slått av på denne PC-en"})
 
             def notify(name):
@@ -2117,7 +2140,7 @@ def _handler(remote):
                     pass
             self._mjpeg_head()
             try:
-                W.stream_to(self.wfile, who, notify)
+                W.stream_to(self.wfile, who, notify, granted=granted)
             except Exception:  # noqa: BLE001
                 pass
             return None

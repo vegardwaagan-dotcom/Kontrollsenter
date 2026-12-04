@@ -91,6 +91,7 @@ function ctBubble(m, mine, by) {
   if (poll) { const votes = m.votes || m.rsvp || {};
     html += '<div class="ct-poll">' + (poll.options || []).map((o, i) => `<button class="soft small" data-vote="${i}" data-mid="${esc(m.id)}">${esc(o)} · ${(votes[String(i)] || []).length}</button>`).join("") + "</div>"; }
   if (m.play && !mine) html += `<button class="primary small" data-join="${esc(m.play.game)}">🎮 Bli med i ${esc(m.play.game)}</button>`;
+  if (m.screen && !mine) html += `<button class="primary small" data-watchmsg="${esc(m.id)}" data-pc="${esc(m.screen.pc || "")}">📺 Se på</button>`;
   if (!m.deleted) (txt.match(/https?:\/\/\S+/g) || []).slice(0, 2).forEach((u) => {
     html += u.includes("/api/clipfile") ? `<a class="soft small" href="${esc(u)}" target="_blank">🎬 Se klippet</a>` : `<a class="ct-link" data-url="${esc(u)}" href="${esc(u)}" target="_blank">🔗 ${esc(u.slice(0, 50))}</a>`; });
   if (m.reactions) html += '<div class="ct-re">' + Object.entries(m.reactions).map(([e, w]) => `<span data-react="${e}" data-mid="${esc(m.id)}">${e} ${w.length}</span>`).join("") + "</div>";
@@ -154,6 +155,7 @@ function ctWire(box, by, msgs) {
   box.querySelectorAll("[data-vote]").forEach((b) => (b.onclick = async () => { await act({ a: "chatvote", room: ctRoom, mid: b.dataset.mid, idx: +b.dataset.vote }, true); ctLoad(); }));
   box.querySelectorAll("[data-react]").forEach((b) => (b.onclick = () => ctEv(b.dataset.mid, "react", { emoji: b.dataset.react })));
   document.querySelectorAll("[data-join]").forEach((b) => (b.onclick = () => act({ a: "chat2", room: ctRoom, text: "/spill " + b.dataset.join }, true)));
+  document.querySelectorAll("[data-watchmsg]").forEach((b) => (b.onclick = () => openWatch(b.dataset.pc, null, `&room=${encodeURIComponent(ctRoom)}&mid=${encodeURIComponent(b.dataset.watchmsg)}`)));
   box.querySelectorAll(".ct-play").forEach((b) => (b.onclick = () => { const a = new Audio(b.dataset.src); b.textContent = "⏸"; a.onended = () => (b.textContent = "▶"); a.play(); }));
   box.querySelectorAll(".ct-link").forEach(async (a) => {                    // lenkekort med bilde
     const u = a.dataset.url; let pv = LP[u];

@@ -13,7 +13,7 @@ import i18n  # noqa: E402
 
 
 class WatchWindow(Gtk.Window):
-    def __init__(self, parent, pc_name, ip, game=None, port=27100):
+    def __init__(self, parent, pc_name, ip, game=None, port=27100, tok=None):
         super().__init__(title=f"📺 {pc_name}" + (f" – {game}" if game else ""), default_width=1280,
                          default_height=760, transient_for=None)
         self.add_css_class("ks-watch")
@@ -39,8 +39,8 @@ class WatchWindow(Gtk.Window):
         self.connect("close-request", lambda *_: self.stop.set() or False)
         import savegames
         import watch
-        self.url = (f"http://{ip}:{port}/api/watch?fk={urllib.parse.quote(watch.house_key())}"
-                    f"&by={urllib.parse.quote(savegames.pc_name())}")
+        cred = f"tok={urllib.parse.quote(tok)}" if tok else f"fk={urllib.parse.quote(watch.house_key())}"
+        self.url = f"http://{ip}:{port}/api/watch?{cred}&by={urllib.parse.quote(savegames.pc_name())}"
         self.frames = 0
         threading.Thread(target=self._read, daemon=True).start()
 

@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.55", "Del skjermen – også utenfor hjemmet", [
+            "«Del skjermen med de i talen» (🖥️) virker nå for venner utenfor hjemmet: kortet i chatten har en egen "
+            "delingsnøkkel og adressene dine (Tailscale først), så «Se på» kobler seg til uansett hvor de er",
+            "Nøkkelen gjelder i 4 timer og bare for skjermen du selv valgte å dele – du får varsel når noen ser på",
+            "«Se på»-knappen finnes nå også på skjermdelingskortet i chatten på mobilen",
+        ]),
     ("1.0.54", "Samtaler uten GStreamer", [
             "Kontrollsenter har fått sin egen lydmotor for samtaler: den bruker bare PipeWire og libopus, som alle "
             "moderne Linux-PC-er har fra før – ingenting ekstra å installere. Brukes av seg selv når GStreamer mangler",

@@ -1227,7 +1227,7 @@ class ChatPage(Gtk.Box):
                 lambda: CL.use_setup(a), lambda r: self.status.set_label(("✗ " if isinstance(r, Exception) else "") +
                                                                          str(r))), True))
         if m.get("screen") and not mine:
-            col.append(_btn("📺 Se på", lambda _b, pc=m["screen"].get("pc"): self._watch(pc), True))
+            col.append(_btn("📺 Se på", lambda _b, sc=m["screen"]: self._watch(sc.get("pc"), sc), True))
         if m.get("kind") == "ring" and not mine:
             col.append(_btn("📞 Svar", lambda _b: (CL.stop_ring(), self._quick("Kommer! 🏃")), True))
         if m.get("kind") == "call" and not mine and m.get("invite"):   # samtale uten server: bli med
@@ -1878,17 +1878,42 @@ class ChatPage(Gtk.Box):
         CL.stop_ring()
         self._call_any(lambda: C.send(self.room, text))
 
-    def _watch(self, pc):
-        try:
+    def _watch(self, pc, scr=None):
+        """«Se på»: PC-ene hjemme med husnøkkelen – ellers delingsnøkkelen fra kortet (venner via Tailscale)."""
+        scr = scr or {}
+        self.status.set_label(i18n.tr("Kobler til {} …").replace("{}", str(pc)))
+
+        def find():
             import homepcs
-            import watch_ui
-            p = next((x for x in homepcs.fetch() or [] if x.get("name") == pc), None)
-            if not p or not p.get("ips"):
-                self.status.set_label(i18n.tr("«Se på» virker bare for PC-ene hjemme"))
+            import watch
+            port = int(scr.get("port") or 27100)
+            home = next((x for x in homepcs.fetch() or [] if x.get("name") == pc and x.get("ips")), None)
+            if scr.get("tok"):
+                cands = list(scr.get("addrs") or []) + (home["ips"] if home else [])
+                try:
+                    import friends
+                    f = next((x for x in friends.cfg()["friends"] if (x.get("name") or "").lower() == str(pc).lower()),
+                             None)
+                    cands += friends.addrs(f) if f else []
+                except Exception:  # noqa: BLE001
+                    pass
+                ip = watch.reachable(cands, port)
+                if ip:
+                    return ip, port, scr["tok"]
+            if home and watch.house_key():
+                return home["ips"][0], 27100, None
+            raise RuntimeError(i18n.tr("{} svarer ikke – er Tailscale på hos begge?").replace("{}", str(pc))
+                               if scr.get("tok") else i18n.tr("«Se på» virker bare for PC-ene hjemme"))
+
+        def done(r):
+            if isinstance(r, Exception):
+                self.status.set_label(f"✗ {r}")
                 return
-            watch_ui.WatchWindow(self.get_root(), pc, p["ips"][0], None).present()
-        except Exception as e:  # noqa: BLE001
-            self.status.set_label(f"✗ {e}")
+            import watch_ui
+            ip, port, tok = r
+            self.status.set_label("")
+            watch_ui.WatchWindow(self.get_root(), pc, ip, None, port=port, tok=tok).present()
+        _bg(find, done)
 
     def _games(self):
         try:

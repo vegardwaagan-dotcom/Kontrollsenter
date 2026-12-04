@@ -421,9 +421,10 @@ def _portal_close():
 # --------------------------------------------------------------------------
 # Strømmen (brukes av nettjenesten i remote.py)
 # --------------------------------------------------------------------------
-def stream_to(wfile, who, notify=None, stop=None):
-    """Skriv MJPEG til en HTTP-forbindelse til den lukkes. who = hvem som ser på (vises i varselet)."""
-    if not cfg()["allow"]:
+def stream_to(wfile, who, notify=None, stop=None, granted=False):
+    """Skriv MJPEG til en HTTP-forbindelse til den lukkes. who = hvem som ser på (vises i varselet).
+    granted = seeren har en delingsnøkkel fra «Del skjermen» i chatten (du har selv valgt å dele)."""
+    if not granted and not cfg()["allow"]:
         raise PermissionError("Skjermdeling er slått av på denne PC-en")
     CAP.join(who, notify)
     seq = -1
@@ -458,6 +459,79 @@ def relay(url, wfile, stop=None):
             if not chunk:
                 break
             wfile.write(chunk)
+
+
+# --------------------------------------------------------------------------
+# «Del skjermen» i chatten/talen: egen delingsnøkkel, virker også for venner utenfor hjemmet (Tailscale)
+# --------------------------------------------------------------------------
+GRANTS = os.path.expanduser("~/.config/systemmonitor/se-pa-deling.json")
+GRANT_SECS = 4 * 3600                     # så lenge en «Se på»-knapp i chatten virker
+_GL = threading.Lock()
+
+
+def _grants():
+    try:
+        with open(GRANTS, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    now = time.time()
+    return {k: v for k, v in d.items() if isinstance(v, (int, float)) and v > now}
+
+
+def grant():
+    """Ny delingsnøkkel (gjelder i 4 timer). Lagres bare her – sendes med «Se på»-kortet i chatten."""
+    tok = secrets.token_urlsafe(18)
+    with _GL:
+        d = _grants()
+        d[tok] = time.time() + GRANT_SECS
+        os.makedirs(os.path.dirname(GRANTS), exist_ok=True)
+        tmp = GRANTS + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        if not IS_WIN:
+            os.chmod(tmp, 0o600)
+        os.replace(tmp, GRANTS)
+    return tok
+
+
+def check_grant(tok):
+    if not tok or len(tok) < 16:
+        return False
+    return any(secrets.compare_digest(str(tok), k) for k in _grants())
+
+
+def my_addrs():
+    """Adressene andre kan nå denne PC-en på: Tailscale først (virker utenfor hjemmet), så hjemmenettet."""
+    out = []
+    try:
+        import friends
+        t = friends.tailscale_self()
+        out += [a for a in (t.get("ip"), t.get("dns")) if a]
+        out += friends._lan_ips()
+    except Exception:  # noqa: BLE001
+        pass
+    return list(dict.fromkeys(out))[:5]
+
+
+def reachable(addrs, port=27100, timeout=2.5):
+    """Første adresse som svarer på Kontrollsenter-porten (prøves samtidig, rekkefølgen avgjør ved likt)."""
+    import socket
+    addrs = [a for a in dict.fromkeys(addrs) if a]
+    ok = {}
+
+    def probe(a):
+        try:
+            with socket.create_connection((a, port), timeout=timeout):
+                ok[a] = True
+        except OSError:
+            ok[a] = False
+    ts = [threading.Thread(target=probe, args=(a,), daemon=True) for a in addrs]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(timeout + 0.5)
+    return next((a for a in addrs if ok.get(a)), None)
 
 
 def pc_address(name):

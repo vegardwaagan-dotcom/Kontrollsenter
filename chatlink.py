@@ -486,8 +486,16 @@ def use_setup(appid):
 def share_screen(room, notify=None):
     import chat
     import savegames
+    import watch
+    # delingsnøkkel + adresser (Tailscale først): «Se på» virker også for venner utenfor hjemmet
+    scr = {"pc": savegames.pc_name(), "tok": watch.grant(), "addrs": watch.my_addrs(), "port": 27100}
+    try:
+        import remote
+        scr["port"] = int(getattr(remote, "PORT", 27100))
+    except Exception:  # noqa: BLE001
+        pass
     return chat.send(room, f"📺 {savegames.pc_name()} deler skjermen – trykk «Se på»", None, notify,
-                     extra={"kind": "screen", "screen": {"pc": savegames.pc_name()}})
+                     extra={"kind": "screen", "screen": scr})
 
 
 def friend_qr_text():

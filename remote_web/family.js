@@ -408,14 +408,14 @@ if (navigator.getBattery) navigator.getBattery().then((b) => { const f = () => {
 // ---------- «Se på»: skjermen til en PC i huset, live (bare visning) ----------
 document.body.appendChild(h(`<div id="watchv" class="watchv" hidden><img id="watch-img" alt="">
   <div class="watch-top"><b id="watch-t"></b><span id="watch-s" class="dim small"></span><button id="watch-x" class="icon">✕</button></div></div>`));
-function openWatch(name, game) {
+function openWatch(name, game, via) {
   $("#watchv").hidden = false;
   $("#watch-t").textContent = "📺 " + name + (game ? " – " + game : "");
   $("#watch-s").textContent = "Kobler til … (første gang må delingen godkjennes på PC-en)";
   const img = $("#watch-img");
   img.onload = () => ($("#watch-s").textContent = "Bare visning · snu telefonen for stort bilde");
   img.onerror = () => ($("#watch-s").textContent = "Fikk ikke vist skjermen – er deling slått på der?");
-  img.src = `/api/watch?k=${encodeURIComponent(token)}` + (name && name !== pcName ? `&pc=${encodeURIComponent(name)}` : "");
+  img.src = `/api/watch?k=${encodeURIComponent(token)}` + (via || (name && name !== pcName ? `&pc=${encodeURIComponent(name)}` : ""));
   if (KS && KS.keepAwake) KS.keepAwake(true);
 }
 function closeWatch() {
