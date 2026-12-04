@@ -156,6 +156,52 @@ def win_install_gst():
     threading.Thread(target=work, daemon=True).start()
 
 
+NEED = ("opusenc", "opusdec", "rtpopuspay", "rtpopusdepay", "rtpssrcdemux", "rtpjitterbuffer", "multiudpsink",
+        "udpsrc", "level", "volume", "audioconvert", "audioresample", "vp8enc", "vp8dec", "rtpvp8pay", "rtpvp8depay",
+        "appsink")
+
+
+def _missing(Gst):
+    """GStreamer-delene samtalen bruker som mangler (også avspilling og mikrofon – før ble ikke de sjekket)."""
+    need = NEED + (() if IS_WIN else ("pulsesrc", "pulsesink"))
+    return [e for e in need if not Gst.ElementFactory.find(e)]
+
+
+def missing_parts():
+    try:
+        import gi
+        gi.require_version("Gst", "1.0")
+        from gi.repository import Gst
+        Gst.init(None)
+        return _missing(Gst)
+    except (ImportError, ValueError):
+        return ["gstreamer"]
+
+
+def linux_install_gst():
+    """Linux: installer GStreamer-delene som mangler (én passordforespørsel) – i bakgrunnen."""
+    if IS_WIN or _GST.get("installing"):
+        return
+    _GST["installing"] = True
+
+    def work():
+        try:
+            import sysdeps
+            import tools
+            cmd = sysdeps.install_cmd(["gstreamer"])
+            if not cmd:
+                _S["error"] = "Fant ingen pakkebehandler – installer gst-plugins-base og gst-plugins-good selv"
+            else:
+                ok, msg = tools.run_root([cmd])
+                _S["error"] = ("Lydstøtten er installert – start Kontrollsenter på nytt" if ok else
+                               f"Lydstøtten ble ikke installert: {msg or 'avbrutt'}")
+        except Exception as e:  # noqa: BLE001
+            _S["error"] = f"Kunne ikke installere lydstøtten: {e}"
+        _GST["installing"] = False
+        _fire("error")
+    threading.Thread(target=work, daemon=True).start()
+
+
 def gst_ok():
     if _GST["ok"] is None:
         try:
@@ -163,9 +209,7 @@ def gst_ok():
             gi.require_version("Gst", "1.0")
             from gi.repository import Gst
             Gst.init(None)
-            need = ("opusenc", "opusdec", "rtpopuspay", "rtpopusdepay", "rtpssrcdemux", "multiudpsink", "level",
-                    "vp8enc", "vp8dec", "rtpvp8pay", "rtpvp8depay", "appsink")
-            ok = all(Gst.ElementFactory.find(e) for e in need)
+            ok = not _missing(Gst)
             if IS_WIN:                                       # Windows: trenger Windows-lyd i GStreamer
                 ok = ok and any(Gst.ElementFactory.find(e) for e in ("wasapisrc", "autoaudiosrc"))
             _GST["ok"] = ok
@@ -180,7 +224,10 @@ def why_not():
         win_install_gst()
         return ("Lydstøtten for samtaler mangler på denne PC-en – den installeres nå (godkjenn administrator-"
                 "spørsmålet), og så starter du Kontrollsenter på nytt")
-    return "GStreamer-tilleggene for lyd/bilde mangler (gst-plugins-good/-bad)"
+    miss = missing_parts()
+    linux_install_gst()
+    return (f"Lydstøtten mangler deler ({', '.join(miss[:6])}) – den installeres nå (skriv passordet ditt), "
+            "og så starter du Kontrollsenter på nytt")
 
 
 def _free(ports):

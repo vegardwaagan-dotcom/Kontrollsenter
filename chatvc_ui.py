@@ -77,6 +77,11 @@ class VoiceBar(Gtk.Box):
         self.warn = Gtk.Label(xalign=0, wrap=True, visible=False)
         self.warn.add_css_class("ks-vc-warn")
         self.append(self.warn)
+        self.fw_btn = Gtk.Button(label=i18n.tr("Åpne brannmuren"), visible=False, halign=Gtk.Align.START,
+                                 tooltip_text=i18n.tr("Slipp inn lyden fra de andre (UDP 27160–27189, bare hjemmenett og "
+                                                      "Tailscale) – spør om passordet ditt"))
+        self.fw_btn.connect("clicked", lambda *_: self._open_fw())
+        self.append(self.fw_btn)
         self._tick = GLib.timeout_add(1000, self._live)
         row = Gtk.Box(spacing=4, homogeneous=True)
         self.b_mute = self._b(row, "🎙️", "Demp mikrofonen", VC.toggle_mute)
@@ -113,6 +118,14 @@ class VoiceBar(Gtk.Box):
                                                            self.refresh())))
         row.append(b)
         return b
+
+    def _open_fw(self):
+        def work():
+            VC._FW["asked"] = False
+            VC._ensure_firewall()
+            return VC._FW["msg"] or "Brannmuren er sjekket"
+        self.fw_btn.set_sensitive(False)
+        _bg(work, lambda r: (self.fw_btn.set_sensitive(True), _status(r, self.status)))
 
     def _live(self):
         if self.get_visible() and self.get_mapped():
@@ -164,11 +177,12 @@ class VoiceBar(Gtk.Box):
                 lab.add_css_class("speaking")
             self.peers.append(lab)
             if p["waited"] > 8 and not p["i_hear"] and not p["mute"]:
-                warns.append(f"Ingen lyd fra {p['name']}: brannmuren hos {p['name']} kan stenge, eller mikrofonen "
-                             "der er av. Be dem trykke på samtalen og sjekke 🎛️ Lyd og video.")
+                warns.append(f"Ingen lyd fra {p['name']}: brannmuren på DENNE PC-en kan stenge lyden inn (trykk "
+                             f"«Åpne brannmuren» under), eller mikrofonen til {p['name']} er av.")
             elif p["waited"] > 8 and p["hears_me"] is False and not ps.get("muted"):
-                warns.append(f"{p['name']} hører ikke deg: brannmuren her kan stenge (Kontrollsenter har prøvd å åpne "
-                             "den), eller mikrofonen din er stille – se streken under.")
+                warns.append(f"{p['name']} hører ikke deg: brannmuren på PC-en til {p['name']} stenger trolig lyden inn "
+                             f"– be {p['name']} trykke «Åpne brannmuren» i sin talelinje. Streken under viser at "
+                             "mikrofonen din virker.")
         if not ps["peers"] and not ringing:
             self.peers.append(Gtk.Label(label=i18n.tr("Ingen andre er her ennå"), xalign=0, css_classes=["dim-label"]))
         mic = ps.get("mic")
@@ -181,6 +195,7 @@ class VoiceBar(Gtk.Box):
             warns.append(ps["firewall"])
         self.warn.set_label("\n".join(warns[:3]))
         self.warn.set_visible(bool(warns))
+        self.fw_btn.set_visible(any(not p["i_hear"] and not p["mute"] and p["waited"] > 8 for p in ps["peers"]))
         for b, on, txt in ((self.b_mute, st["mute"], ("🔇", "🎙️")), (self.b_deaf, st["deaf"], ("🔕", "🎧"))):
             b.set_label(txt[0] if on else txt[1])
             (b.add_css_class if on else b.remove_css_class)("ks-off")

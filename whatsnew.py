@@ -13,6 +13,12 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.53", "Samtaler: lyd begge veier", [
+            "Kontrollsenter sjekker alle GStreamer-delene samtalen bruker (også avspilling og mikrofon). Mangler noe på "
+            "Linux, installeres det med ett passord",
+            "Ny knapp «Åpne brannmuren» i talelinja når du ikke hører noen – brannmuren på din egen PC stenger lyden inn",
+            "Riktigere hjelpetekst: «X hører ikke deg» peker nå på brannmuren hos X (der lyden stoppes)",
+        ]),
     ("1.0.52", "Lyd i headsettet under samtaler", [
             "Rettet: samtalelyden kunne være helt stille – PipeWire husker volum per program, og «python3» sto lagret "
             "på 0 %. Samtalelyden har nå eget navn («Kontrollsenter samtale», rolle telefon) og starter alltid på "
