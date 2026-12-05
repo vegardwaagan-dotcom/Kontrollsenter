@@ -126,6 +126,22 @@ class Capture:
             if not self.viewers:
                 self._stop.set()
 
+    def warm(self, secs=180):
+        """«Del skjermen» trykket: start opptaket nå, så skjermdelingsspørsmålet (KDE/GNOME) kommer mens du sitter
+        ved PC-en – ikke midt i spillet når vennen trykker «Se på». Holdes i gang en stund for seerne."""
+        self.join("_deling")
+        threading.Timer(secs, lambda: self.leave("_deling")).start()
+
+    def _waiting_hint(self, started_seq):
+        """Ingen bilder etter 6 s: be den som deler om å godkjenne (vinduet kan ligge bak et spill)."""
+        if self.running and self.seq == started_seq and not self.error and not IS_WIN:
+            try:
+                hint = ON_WAIT.get("fn")
+                if hint:
+                    hint()
+            except Exception:  # noqa: BLE001
+                pass
+
     def _push(self, jpeg):
         with self.cond:
             self.frame = jpeg
@@ -139,6 +155,7 @@ class Capture:
             return self.seq, self.frame
 
     def _run(self):
+        threading.Timer(6, self._waiting_hint, args=(self.seq,)).start()
         try:
             if IS_WIN:
                 self._run_windows()
@@ -331,6 +348,27 @@ def _is_black(jpg):
 
 
 CAP = Capture()
+
+
+def _wait_notify():
+    """Varsel på PC-en som deler: skjermdelingsvinduet fra skrivebordet venter på et ja."""
+    if os.environ.get("KS_ROBOT"):
+        return
+    from gi.repository import Gio, GLib
+
+    def show():
+        app = Gio.Application.get_default()
+        if app:
+            n = Gio.Notification.new("📺 Godkjenn skjermdelingen")
+            n.set_body("Noen vil se skjermen din. Trykk «Del» / «Tillat» i skjermdelingsvinduet "
+                       "(det kan ligge bak spillet – Alt+Tab). Valget huskes neste gang.")
+            n.set_priority(Gio.NotificationPriority.URGENT)
+            app.send_notification("watch-wait", n)
+        return False
+    GLib.idle_add(show)
+
+
+ON_WAIT = {"fn": _wait_notify}   # varsler den som deler når skjermdelingen venter på godkjenning
 
 # --------------------------------------------------------------------------
 # Skjermdelingsportalen (org.freedesktop.portal.ScreenCast)

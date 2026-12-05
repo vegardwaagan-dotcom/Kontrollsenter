@@ -511,7 +511,11 @@ def health_tick(rec, game):
     if not c["enabled"] or IS_WIN:
         return
     probs = []
-    if (game or not c["only_games"]) and not rec.running() and C().installed():
+    paused = c.get("idle_pause") and getattr(rec, "_idle", False)        # AFK-pause er med vilje
+    down = (game or not c["only_games"]) and not rec.running() and C().installed() and not paused
+    if not down:
+        _HEALTH.pop("down", None)
+    elif now - _HEALTH.setdefault("down", now) > 180:                    # nede i 3 min – ikke bare en omstart
         probs.append(("stopped", "Opptaket i bakgrunnen har stoppet", rec.error or "Kontrollsenter prøver å starte det igjen"))
     try:
         free = shutil.disk_usage(C().clip_dir() if os.path.isdir(C().clip_dir()) else os.path.expanduser("~")).free

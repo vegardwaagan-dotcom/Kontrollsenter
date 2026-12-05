@@ -72,7 +72,7 @@ TAGS = {"temp": "fire", "battery": "battery", "playlimit": "hourglass", "bedtime
 
 
 def publish(key, title, body):
-    if not enabled():
+    if not enabled() or os.environ.get("KS_ROBOT"):        # testkopier skal aldri sende til mobilen
         return
     import socket
     with _LOCK:

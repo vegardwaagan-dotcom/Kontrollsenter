@@ -490,6 +490,10 @@ def share_screen(room, notify=None):
     # delingsnøkkel + adresser (Tailscale først): «Se på» virker også for venner utenfor hjemmet
     scr = {"pc": savegames.pc_name(), "tok": watch.grant(), "addrs": watch.my_addrs(), "port": 27100}
     try:
+        watch.CAP.warm()                     # godkjenn skjermdelingen nå, ikke når vennen trykker «Se på»
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         import remote
         scr["port"] = int(getattr(remote, "PORT", 27100))
     except Exception:  # noqa: BLE001

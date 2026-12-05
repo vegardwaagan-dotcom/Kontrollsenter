@@ -50,6 +50,8 @@ def event(kind, title, body="", level="info", **extra):
     with _LOCK:
         _MEM_EV.append(e)
         del _MEM_EV[:-2000]
+        if os.environ.get("KS_ROBOT"):                                # testkopier: ikke i den ekte tidslinjen
+            return e
         if not __import__("perf").disk_ok("hendelser"):              # lagring av: bare i minnet
             return e
         try:

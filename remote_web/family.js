@@ -413,7 +413,9 @@ function openWatch(name, game, via) {
   $("#watch-t").textContent = "📺 " + name + (game ? " – " + game : "");
   $("#watch-s").textContent = "Kobler til … (første gang må delingen godkjennes på PC-en)";
   const img = $("#watch-img");
-  img.onload = () => ($("#watch-s").textContent = "Bare visning · snu telefonen for stort bilde");
+  let gotImg = false;
+  img.onload = () => { gotImg = true; $("#watch-s").textContent = "Bare visning · snu telefonen for stort bilde"; };
+  setTimeout(() => { if (!gotImg && !$("#watchv").hidden) $("#watch-s").textContent = "Venter på bilde fra " + name + " – de må kanskje trykke «Del» i skjermdelingsvinduet på sin PC (kan ligge bak et spill)"; }, 8000);
   img.onerror = () => ($("#watch-s").textContent = "Fikk ikke vist skjermen – er deling slått på der?");
   img.src = `/api/watch?k=${encodeURIComponent(token)}` + (via || (name && name !== pcName ? `&pc=${encodeURIComponent(name)}` : ""));
   if (KS && KS.keepAwake) KS.keepAwake(true);

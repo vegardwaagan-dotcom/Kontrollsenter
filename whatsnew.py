@@ -13,6 +13,14 @@ import i18n  # noqa: E402
 SEEN = os.path.expanduser("~/.config/systemmonitor/sett-versjon.json")
 
 NEWS = [
+    ("1.0.56", "Færre varsler og skjermdeling uten svart bilde", [
+            "«Opptaket i bakgrunnen har stoppet» kom hver halvtime når opptaket var satt på pause fordi du var borte "
+            "(AFK) – nå varsles det bare hvis opptaket faktisk har vært nede i over 3 minutter",
+            "Testkopier av Kontrollsenter sender ikke lenger varsler til skrivebordet, mobilen eller tidslinjen",
+            "«Del skjermen»: skjermdelingsspørsmålet fra skrivebordet kommer med en gang du trykker del – ikke midt i "
+            "spillet når vennen trykker «Se på». Venter det på et ja, får du et varsel om å godkjenne",
+            "«Se på» viser «Venter på bilde …» i stedet for en svart skjerm mens delingen venter på godkjenning",
+        ]),
     ("1.0.55", "Del skjermen – også utenfor hjemmet", [
             "«Del skjermen med de i talen» (🖥️) virker nå for venner utenfor hjemmet: kortet i chatten har en egen "
             "delingsnøkkel og adressene dine (Tailscale først), så «Se på» kobler seg til uansett hvor de er",

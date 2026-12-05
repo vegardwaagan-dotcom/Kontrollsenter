@@ -42,7 +42,16 @@ class WatchWindow(Gtk.Window):
         cred = f"tok={urllib.parse.quote(tok)}" if tok else f"fk={urllib.parse.quote(watch.house_key())}"
         self.url = f"http://{ip}:{port}/api/watch?{cred}&by={urllib.parse.quote(savegames.pc_name())}"
         self.frames = 0
+        self.pc_name = pc_name
         threading.Thread(target=self._read, daemon=True).start()
+        GLib.timeout_add_seconds(8, self._slow)
+
+    def _slow(self):
+        if not self.frames and not self.stop.is_set() and self.status.get_label().startswith(i18n.tr("Kobler til")[:6]):
+            self.status.set_label(i18n.tr("Venter på bilde fra {} – første gang må de trykke «Del» i "
+                                          "skjermdelingsvinduet på sin PC (det kan ligge bak et spill)").replace(
+                "{}", self.pc_name))
+        return False
 
     def _key(self, _c, keyval, _code, _state):
         if keyval in (Gdk.KEY_Escape,):

@@ -424,6 +424,8 @@ class Background:
 
     # --- varsler ---------------------------------------------------------------
     def notify(self, key, title, body, force=False, action=None, buttons=None, urgent=False):
+        if os.environ.get("KS_ROBOT"):                    # testkopier: ingen varsler, push eller tidslinje
+            return
         try:                                              # alt som varsles havner også i tidslinjen (appen)
             import remote_extra
             if key not in ("bg",) and time.time() - self.sent.get("ev:" + key, 0) > REPEAT:
